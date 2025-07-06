@@ -1,0 +1,14 @@
+# Source/CPP/CMakeLists.txt
+# This CMakeLists.txt is included by the parent CMakeLists.txt
+
+# Define a variable to hold the list of source files in this directory
+# Relative paths here are relative to Source/CPP/
+set(CPP_SOURCES
+    chess.cpp
+)
+
+# Add these sources to the parent target (ChessClone_SDL3)
+# The parent target must be defined in a higher-level CMakeLists.txt
+# before this subdirectory is added via add_subdirectory().
+# PRIVATE means these sources are only for ChessClone_SDL3 itself, not its dependents.
+target_sources(ChessClone_SDL3 PRIVATE ${CPP_SOURCES})
