@@ -4,7 +4,7 @@
 # Define a variable to hold the list of source files in this directory
 # Relative paths here are relative to Source/CPP/
 set(CPP_SOURCES
-    chess.cpp
+    Chess.cpp
 )
 
 # Add these sources to the parent target (ChessClone_SDL3)
