@@ -16,7 +16,6 @@ project ("ChessClone_SDL3")
 # We will use this to set our binary directory.
 
 # --- Build Output Directory Configuration ---
-set(CMAKE_BINARY_DIR "${CMAKE_SOURCE_DIR}/Build")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIGURATION>")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIGURATION>")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/$<CONFIGURATION>")
@@ -46,8 +45,6 @@ target_include_directories(ChessClone_SDL3 PRIVATE "${CMAKE_SOURCE_DIR}/Source/I
 # Link to the actual SDL3 library.
 target_link_libraries(ChessClone_SDL3 PRIVATE SDL3::SDL3)
 
-if (CMAKE_VERSION VERSION_GREATER 3.12)
-  set_property(TARGET ChessClone_SDL3 PROPERTY CXX_STANDARD 23)
-endif()
+set_property(TARGET ChessClone_SDL3 PROPERTY CXX_STANDARD 23)
 
 # TODO: Add tests and install targets if needed
