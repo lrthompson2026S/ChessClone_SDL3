@@ -1,52 +1,77 @@
 #ifndef CHESS_H
 #define CHESS_H
 
-#include "SDL3/SDL.h"
-#include <string>
-
-class Chess
+#include <SDL3/SDL.h>
+#include "Board.h"
+namespace ChessClone_SDL3
 {
-public:
-	static void Init();
-	static void Play();
-	static void Shutdown();
 
-	static SDL_Window *GetWindow();
-	static bool IsRunning();
+	class Chess
+	{
+	public:
+		// Initializes the Chess game
+		static void Init();
+		// Runs the main loop of the Chess game
+		static void Play();
+		// Shuts down and cleans up the Chess game
+		static void Shutdown();
+		// Returns the singleton instance of the Chess game
+		static Chess *GetInstance();
+		// Returns the Main Window of the Chess game
+		static SDL_Window *GetWindow();
+		// Returns the SDL Renderer of the Chess game
+		static SDL_Renderer *GetRenderer();
+		// Returns the Board of the Chess game
+		static Board *GetGameBoard();
+		// Returns if the Chess game is running
+		static bool IsRunning();
+	private:
+		/* Singleton Enforcement */
 
-private:
-	static Chess *Instance_;
+		// Singleton instance of the Chess game
+		static Chess Instance_;
 
-	// SDL Init Flags
-	static constexpr SDL_InitFlags SDL_INIT_FLAGS{ SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS };
+		// Private constructor for the singleton pattern
+		Chess() : Window_( nullptr ), Renderer_( nullptr ), IsRunning_( true )
+		{}
 
-	/* Window */
+		Chess( const Chess & ) = delete;
+		Chess &operator=( const Chess & ) = delete;
 
-	// SDL Window Creation flags
-	static constexpr SDL_WindowFlags WINDOW_INIT_FLAGS{ SDL_WINDOW_RESIZABLE };
+		// SDL Init Flags
+		static constexpr SDL_InitFlags SDL_INIT_FLAGS{ SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS };
 
-	// Window Start Width
-	static constexpr int WINDOW_START_WIDTH{ 720 };
-	// Window Start Height
-	static constexpr int WINDOW_START_HEIGHT{ 720 };
+		/* Window */
 
-	// Window Min Width
-	static constexpr int WINDOW_MIN_WIDTH{ 420 };
-	// Window Min Height
-	static constexpr int WINDOW_MIN_HEIGHT{ 420 };
+		// SDL Window Creation flags
+		static constexpr SDL_WindowFlags WINDOW_INIT_FLAGS{ SDL_WINDOW_RESIZABLE };
 
-	// Window Aspect Ratio
-	static constexpr float WINDOW_ASPECT_RATIO{ 1.0f };
+		// Window Start Width
+		static constexpr int WINDOW_START_WIDTH{ 720 };
+		// Window Start Height
+		static constexpr int WINDOW_START_HEIGHT{ 720 };
 
-	// Window Name
-	static constexpr const char *WINDOW_TITLE{ "Chess.com Clone with SDL3" };
+		// Window Min Width
+		static constexpr int WINDOW_MIN_WIDTH{ 420 };
+		// Window Min Height
+		static constexpr int WINDOW_MIN_HEIGHT{ 420 };
 
-	// SDL Window instance
-	SDL_Window *Window_{ nullptr };
+		// Window Name
+		static constexpr const char *WINDOW_TITLE{ "Chess.com Clone with SDL3" };
 
-	/* Game State */
+		// SDL Window instance
+		SDL_Window *Window_;
 
-	bool IsRunning_{ true };
-};
+		// SDL Renderer instanse;
+		SDL_Renderer *Renderer_;
+
+		/* Game State */
+
+		// Is the chess game running
+		bool IsRunning_;
+
+		Board GameBoard_;
+	};
+}
 
 #endif // !CHESS_H

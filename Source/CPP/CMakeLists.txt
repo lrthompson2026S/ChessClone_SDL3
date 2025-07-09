@@ -5,6 +5,7 @@
 # Relative paths here are relative to Source/CPP/
 set(CPP_SOURCES
     Chess.cpp
+    Board.cpp
 )
 
 # Add these sources to the parent target (ChessClone_SDL3)

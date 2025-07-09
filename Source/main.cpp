@@ -2,6 +2,8 @@
 #include "Chess.h"
 #include <iostream>
 
+using namespace ChessClone_SDL3;
+
 int main( int argc, char **argv )
 {
 	Chess::Init();
