@@ -8,8 +8,8 @@ set(CPP_SOURCES
     Board.cpp
 )
 
-# Add these sources to the parent target (ChessClone_SDL3)
+# Add these sources to the parent target (chessSDL3)
 # The parent target must be defined in a higher-level CMakeLists.txt
 # before this subdirectory is added via add_subdirectory().
-# PRIVATE means these sources are only for ChessClone_SDL3 itself, not its dependents.
-target_sources(ChessClone_SDL3 PRIVATE ${CPP_SOURCES})
+# PRIVATE means these sources are only for chessSDL3 itself, not its dependents.
+target_sources(chessSDL3 PRIVATE ${CPP_SOURCES})

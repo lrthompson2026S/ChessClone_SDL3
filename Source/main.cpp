@@ -1,8 +1,10 @@
 #include <SDL3/SDL_main.h>
-#include "Chess.h"
-#include <iostream>
+#include <SDL3/SDL_main_impl.h>
+#include "Chess.hpp"
 
-using namespace ChessClone_SDL3;
+// Include Board.h to access Board and FenError
+
+using namespace chessSDL3;
 
 int main( int argc, char **argv )
 {
@@ -10,7 +12,5 @@ int main( int argc, char **argv )
 	Chess::Play();
 	Chess::Shutdown();
 
-	std::cin.get();
-	
 	return 0;
 }

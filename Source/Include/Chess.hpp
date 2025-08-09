@@ -1,11 +1,13 @@
-#ifndef CHESS_H
-#define CHESS_H
+#ifndef CHESSSDL3_CHESS_H
+#define CHESSSDL3_CHESS_H
 
-#include <SDL3/SDL.h>
-#include "Board.h"
-namespace ChessClone_SDL3
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_render.h>
+#include <SDL3/SDL_video.h>
+#include "Board.hpp"
+
+namespace chessSDL3
 {
-
 	class Chess
 	{
 	public:
@@ -16,7 +18,7 @@ namespace ChessClone_SDL3
 		// Shuts down and cleans up the Chess game
 		static void Shutdown();
 		// Returns the singleton instance of the Chess game
-		static Chess *GetInstance();
+		static Chess &GetInstance();
 		// Returns the Main Window of the Chess game
 		static SDL_Window *GetWindow();
 		// Returns the SDL Renderer of the Chess game
@@ -28,12 +30,11 @@ namespace ChessClone_SDL3
 	private:
 		/* Singleton Enforcement */
 
-		// Singleton instance of the Chess game
-		static Chess Instance_;
-
 		// Private constructor for the singleton pattern
 		Chess() : Window_( nullptr ), Renderer_( nullptr ), IsRunning_( true )
 		{}
+		// Destructor for cleanup
+		~Chess();
 
 		Chess( const Chess & ) = delete;
 		Chess &operator=( const Chess & ) = delete;
@@ -62,7 +63,7 @@ namespace ChessClone_SDL3
 		// SDL Window instance
 		SDL_Window *Window_;
 
-		// SDL Renderer instanse;
+		// SDL Renderer instance;
 		SDL_Renderer *Renderer_;
 
 		/* Game State */
@@ -72,6 +73,7 @@ namespace ChessClone_SDL3
 
 		Board GameBoard_;
 	};
+
 }
 
-#endif // !CHESS_H
+#endif // !CHESSSDL3_CHESS_H
