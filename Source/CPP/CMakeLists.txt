@@ -13,3 +13,4 @@ set(CPP_SOURCES
 # before this subdirectory is added via add_subdirectory().
 # PRIVATE means these sources are only for chessSDL3 itself, not its dependents.
 target_sources(chessSDL3 PRIVATE ${CPP_SOURCES})
+target_sources(chessSDL3FenTests PRIVATE ${CPP_SOURCES})

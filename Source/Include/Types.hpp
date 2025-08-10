@@ -1,5 +1,4 @@
-#ifndef CHESSSDL3_Types_H
-#define CHESSSDL3_Types_H
+#pragma once
 
 namespace chessSDL3
 {
@@ -82,8 +81,8 @@ namespace chessSDL3
 				Bishop = 1,
 				King = 2,
 				Queen = 3,
-				Pawn = 4,
-				Knight = 5,
+				Knight = 4,
+				Pawn = 5,
 				Count = 6
 			};
 		}
@@ -100,5 +99,3 @@ namespace chessSDL3
 		}
 	}
 }
-
-#endif // !CHESSSDL3_Types_H

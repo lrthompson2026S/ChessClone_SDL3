@@ -1,5 +1,4 @@
-#ifndef CHESSSDL3_CHESS_H
-#define CHESSSDL3_CHESS_H
+#pragma once
 
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_render.h>
@@ -75,5 +74,3 @@ namespace chessSDL3
 	};
 
 }
-
-#endif // !CHESSSDL3_CHESS_H

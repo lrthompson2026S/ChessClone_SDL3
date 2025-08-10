@@ -235,9 +235,11 @@ int main( int argc, char **argv )
 			chessSDL3::Board board( fen );
 			std::cout << "FEN parsed successfully!" << std::endl;
 
-			// Call your Render method to print the board
 			std::cout << "Board state:" << std::endl;
-			board.Render( nullptr ); // Pass nullptr as renderer is not used for console output
+			std::cout << board.ToString() << std::endl;
+
+			std::cout << "Board as FEN:" << std::endl;
+			std::cout << board.ToFenString() << std::endl << std::endl;
 
 			// Print other parsed details
 			std::cout << "Active side: " << ( board.GetCurrentSide() == types::Color::White ? "White" : "Black" ) << std::endl;

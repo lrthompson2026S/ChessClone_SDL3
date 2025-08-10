@@ -5,9 +5,7 @@
 #include <SDL3/SDL_version.h>
 #include <SDL3/SDL_video.h>
 #include <cstdio>
-#include <cstdlib>
 #include <print>
-#include <process.h>
 #include "Board.hpp"
 #include "Chess.hpp"
 #include "SDL3Error.hpp"
@@ -32,7 +30,6 @@ namespace chessSDL3
 		if ( !SDL_Init( SDL_INIT_FLAGS ) )
 		{
 			throw errors::SDL3Error( "Error: Initializing SDL failed", SDL_GetError() );
-			std::exit( EXIT_FAILURE );
 		}
 
 		std::println( stdout, "Hello {}", SDL_GetRevision() );
@@ -43,14 +40,12 @@ namespace chessSDL3
 		if ( !Chess::GetWindow() )
 		{
 			throw errors::SDL3Error( "Error: Creating SDL window failed", SDL_GetError() );
-			std::exit( EXIT_FAILURE );
 		}
 
 		Chess::GetInstance().Renderer_ = SDL_CreateRenderer( Chess::GetWindow(), NULL );
 		if ( !Chess::GetRenderer() )
 		{
 			throw errors::SDL3Error( "Error: Creating SDL renderer failed", SDL_GetError() );
-			std::exit( EXIT_FAILURE );
 		}
 	}
 
@@ -66,10 +61,6 @@ namespace chessSDL3
 					case SDL_EVENT_QUIT:
 						// End Main Loop
 						Chess::GetInstance().IsRunning_ = false;
-						break;
-					case SDL_EVENT_WINDOW_MAXIMIZED:
-						// Restore the window if it tries to maximize
-						SDL_RestoreWindow( Chess::GetWindow() );
 						break;
 					default:
 						Chess::GetGameBoard()->Update( event );

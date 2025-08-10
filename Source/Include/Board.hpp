@@ -1,5 +1,4 @@
-#ifndef CHESSSDL3_Board_H
-#define CHESSSDL3_Board_H
+#pragma once
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_render.h>
@@ -7,6 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include "PieceSprites.hpp"
 
 namespace chessSDL3
 {
@@ -25,8 +25,12 @@ namespace chessSDL3
 
 		Board();
 		Board( const std::string &fen );
+
 		void Update( SDL_Event &event );
 		void Render( SDL_Renderer *renderer );
+
+		std::string ToString() const;
+		std::string ToFenString() const;
 
 		void PlacePiece( Color::Color color, Piece::Piece pieceType, Square square );
 
@@ -95,9 +99,42 @@ namespace chessSDL3
 		}
 
 	private:
-		void SetBit( bitboard &board, Square square, bool on );
+		static void SetBit( bitboard &board, Square square, bool on );
+		static bool GetBit( bitboard board, Square square );
+
+		char GetFenChar( Color::Color color, Piece::Piece pieceType ) const
+		{
+			if ( color == Color::White )
+			{
+				switch ( pieceType )
+				{
+					case Piece::Pawn: return 'P';
+					case Piece::Knight: return 'N';
+					case Piece::Rook: return 'R';
+					case Piece::Bishop: return 'B';
+					case Piece::Queen: return 'Q';
+					case Piece::King: return 'K';
+					default: return 0;
+				}
+			}
+			else // color == Color::Black
+			{
+				switch ( pieceType )
+				{
+					case Piece::Pawn: return 'p';
+					case Piece::Knight: return 'n';
+					case Piece::Rook: return 'r';
+					case Piece::Bishop: return 'b';
+					case Piece::Queen: return 'q';
+					case Piece::King: return 'k';
+					default: return 0;
+				}
+			}
+		}
 
 		/* State */
+		PieceSprites whiteSprites;
+
 		bool Dirty_;
 
 		size_t HalfMoveClock_;
@@ -129,5 +166,3 @@ namespace chessSDL3
 		Square EnPassantSquare_;
 	};
 }
-
-#endif // !CHESSSDL3_Board_H

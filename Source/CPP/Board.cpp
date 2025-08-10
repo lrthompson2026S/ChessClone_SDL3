@@ -1,7 +1,6 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_render.h>
 #include <cctype>
-#include <iostream>
 #include <string>
 #include "Board.hpp"
 #include "FenError.hpp"
@@ -292,21 +291,25 @@ namespace chessSDL3
 	}
 
 	// Todo
-	void chessSDL3::Board::Update( SDL_Event &event )
+	void Board::Update( SDL_Event &event )
+	{}
+
+	void Board::Render( SDL_Renderer *renderer )
 	{}
 
 	// Todo
-	void Board::Render( SDL_Renderer *renderer )
+	std::string Board::ToString() const
 	{
-		if ( !Dirty_ ) return;
+		char boardStr[ 73 ] = { 0 };
 
 		const char pieceChars[ Color::Count ][ Piece::Count ] = {
 		// White pieces
-		{ 'P', 'N', 'R', 'B', 'K', 'Q' },
+		{ 'R', 'B', 'K', 'Q', 'N', 'P' },
 		// Black pieces
-		{ 'p', 'n', 'r', 'b', 'k', 'q' }
+		{ 'r', 'b', 'k', 'q', 'n', 'p' }
 		};
 
+		int i = 0;
 		// Iterate through ranks from 8 down to 1
 		for ( int rank = 7; rank >= 0; --rank )
 		{ // Rank 7 is 8th rank (A8-H8), Rank 0 is 1st rank (A1-H1)
@@ -339,12 +342,131 @@ namespace chessSDL3
 						}
 					}
 				}
-				std::cout << pieceChar << " ";
+				boardStr[ i++ ] = pieceChar;
 			}
-			std::cout << std::endl; // Newline after each rank
+			boardStr[ i++ ] = '\n';
 		}
 
-		Dirty_ = false; // Mark as not dirty after rendering
+		return boardStr;
+	}
+
+	std::string Board::ToFenString() const
+	{
+		std::string fen;
+		std::string piecePlacement;
+		int emptySquares = 0;
+
+		// Part 1: Piece Placement
+		for ( int rank = 7; rank >= 0; --rank )
+		{
+			for ( int file = 0; file < 8; ++file )
+			{
+				// Use bit position directly for iteration
+				Square currentSquare = static_cast< Square >( 1ULL << ( ( rank * 8 ) + file ) );
+				char pieceChar = 0;
+
+				for ( int color = 0; color < Color::Count; ++color )
+				{
+					for ( int pieceType = 0; pieceType < Piece::Count; ++pieceType )
+					{
+						if ( GetBit( Pieces_[ color ][ pieceType ], currentSquare ) )
+						{
+							pieceChar = GetFenChar( static_cast< Color::Color >( color ), static_cast< Piece::Piece >( pieceType ) );
+							break;
+						}
+					}
+					if ( pieceChar != 0 )
+					{
+						break;
+					}
+				}
+
+				if ( pieceChar != 0 )
+				{
+					if ( emptySquares > 0 )
+					{
+						piecePlacement += std::to_string( emptySquares );
+						emptySquares = 0;
+					}
+					piecePlacement += pieceChar;
+				}
+				else
+				{
+					emptySquares++;
+				}
+			}
+
+			if ( emptySquares > 0 )
+			{
+				piecePlacement += std::to_string( emptySquares );
+				emptySquares = 0;
+			}
+
+			if ( rank > 0 )
+			{
+				piecePlacement += "/";
+			}
+		}
+		fen += piecePlacement;
+		fen += " ";
+
+		// Part 2: Active Color
+		fen += ( CurrentSide_ == Color::White ) ? "w" : "b";
+		fen += " ";
+
+		// Part 3: Castling Availability
+		std::string castlingRights;
+		if ( CastlingRights_ & WHITE_KINGSIDE_PERMISSION ) castlingRights += "K";
+		if ( CastlingRights_ & WHITE_QUEENSIDE_PERMISSION ) castlingRights += "Q";
+		if ( CastlingRights_ & BLACK_KINGSIDE_PERMISSION ) castlingRights += "k";
+		if ( CastlingRights_ & BLACK_QUEENSIDE_PERMISSION ) castlingRights += "q";
+		if ( castlingRights.empty() ) castlingRights = "-";
+		fen += castlingRights;
+		fen += " ";
+
+		// Part 4: En Passant Square - FIX IS HERE
+		if ( EnPassantSquare_ == Square::None )
+		{
+			fen += "-";
+		}
+		else
+		{
+			// To find the file and rank from a bitmask, we need to find the bit's position
+			// The most robust way is to use a loop or bit manipulation tricks.
+			// A simple loop is the easiest to read and implement.
+			int bitPosition = -1;
+			for ( int i = 0; i < 64; ++i )
+			{
+				if ( EnPassantSquare_ & ( 1ULL << i ) )
+				{
+					bitPosition = i;
+					break;
+				}
+			}
+
+			if ( bitPosition != -1 )
+			{
+				int file = bitPosition % 8;
+				int rank = bitPosition / 8;
+				fen += static_cast< char >( 'a' + file );
+				fen += static_cast< char >( '1' + rank );
+			}
+			else
+			{
+		  // Should not happen if EnPassantSquare_ is a valid bitmask
+				fen += "-";
+			}
+		}
+		fen += " ";
+
+		// Part 5: Half-move Clock
+		fen += std::to_string( HalfMoveClock_ );
+		fen += " ";
+
+		// Part 6: Full-move Clock
+		fen += std::to_string( FullMoveClock_ );
+
+		return fen;
 	}
 
 	// Todo
@@ -365,5 +487,10 @@ namespace chessSDL3
 		{
 			board &= ~square;
 		}
+	}
+
+	bool Board::GetBit( bitboard board, Square square )
+	{
+		return ( board & static_cast< bitboard >( square ) ) != 0;
 	}
 }

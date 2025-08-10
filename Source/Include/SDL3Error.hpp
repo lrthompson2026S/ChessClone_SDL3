@@ -1,5 +1,4 @@
-#ifndef CHESSSDL3_SDL3Error_H
-#define CHESSSDL3_SDL3Error_H
+#pragma once
 
 #include <stdexcept>
 #include <string>
@@ -54,5 +53,3 @@ namespace chessSDL3
 		};
 	}
 }
-
-#endif // !CHESSSDL3_SDL3Error_H
