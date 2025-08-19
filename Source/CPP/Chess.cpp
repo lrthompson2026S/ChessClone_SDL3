@@ -1,6 +1,7 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_version.h>
 #include <SDL3/SDL_video.h>
@@ -12,17 +13,28 @@
 
 namespace chessSDL3
 {
+	// Class Constructors and Destructors
+
+	Chess::Chess() :
+		Window_( nullptr ),
+		Renderer_( nullptr ),
+		IsRunning_( true ),
+		GameBoard_( nullptr )
+	{}
+
+	Chess::~Chess()
+	{
+		Chess::Shutdown();
+	}
+
+	// Static Function Definitions
+
 	Chess &Chess::GetInstance()
 	{
 		// The static variable is initialized only once, on the first call.
 		// It's created on the stack and automatically destroyed when the program ends.
 		static Chess instance;
 		return instance;
-	}
-
-	Chess::~Chess()
-	{
-		Chess::Shutdown();
 	}
 
 	void Chess::Init()
@@ -47,6 +59,9 @@ namespace chessSDL3
 		{
 			throw errors::SDL3Error( "Error: Creating SDL renderer failed", SDL_GetError() );
 		}
+		SDL_SetRenderVSync( Chess::GetInstance().Renderer_, true );
+		SDL_SetRenderDrawColor( Chess::GetInstance().Renderer_, 212, 165, 124, 255 );
+		Chess::GetInstance().GameBoard_.SetRenderer( Chess::GetInstance().Renderer_ );
 	}
 
 	void Chess::Play()
@@ -54,7 +69,7 @@ namespace chessSDL3
 		while ( Chess::IsRunning() )
 		{
 			SDL_Event event;
-			while ( SDL_PollEvent( &event ) )
+			if ( SDL_WaitEvent( &event ) )
 			{
 				switch ( event.type )
 				{
@@ -62,13 +77,24 @@ namespace chessSDL3
 						// End Main Loop
 						Chess::GetInstance().IsRunning_ = false;
 						break;
+					case SDL_EVENT_WINDOW_RESIZED:
+						// This event fires *after* the resize operation is complete.
+					{
+						int newWidth, newHeight;
+						SDL_GetWindowSize( Chess::GetWindow(), &newWidth, &newHeight );
+
+						SDL_Rect newViewport = { 0, 0, newWidth, newHeight };
+						SDL_SetRenderViewport( Chess::GetRenderer(), &newViewport );
+						Chess::GetGameBoard()->SetDirty( true );
+						break;
+					}
 					default:
 						Chess::GetGameBoard()->Update( event );
 						break;
 				}
 			}
 
-			Chess::GetGameBoard()->Render( Chess::GetRenderer() );
+			Chess::GetGameBoard()->Render();
 		}
 	}
 

@@ -25,13 +25,12 @@ if (MSVC)
 endif()
 # --- End Build Output Directory Configuration ---
 
-# This assumes the SDL source is available in vendored/SDL
 add_subdirectory("Vendored/SDL3" EXCLUDE_FROM_ALL)
+add_subdirectory("Vendored/STB")
 
 # Define the executable target first.
 # Only add main.cpp directly here.
 add_executable(chessSDL3 "Source/main.cpp")
-add_executable(chessSDL3FenTests "Source/FenTests.cpp")
 
 # Now include the Source/CPP subdirectory. This will execute Source/CPP/CMakeLists.txt,
 # which then adds its sources to chessSDL3.
@@ -42,13 +41,20 @@ add_subdirectory("Source/CPP")
 # CMAKE_CURRENT_SOURCE_DIR if you set it earlier for overall source path.
 # Since main.cpp is in Source/, we need to tell it where its headers are.
 target_include_directories(chessSDL3 PRIVATE "${CMAKE_SOURCE_DIR}/Source/Include")
-target_include_directories(chessSDL3FenTests PRIVATE "${CMAKE_SOURCE_DIR}/Source/Include")
 
-# Link to the actual SDL3 library.
-target_link_libraries(chessSDL3 PRIVATE SDL3::SDL3)
-target_link_libraries(chessSDL3FenTests PRIVATE SDL3::SDL3)
+
+target_link_libraries(chessSDL3 PRIVATE SDL3::SDL3 stb::stb)
 
 set_property(TARGET chessSDL3 PROPERTY CXX_STANDARD 23)
-set_property(TARGET chessSDL3FenTests PROPERTY CXX_STANDARD 23)
 
-# TODO: Add tests and install targets if needed
+set(ASSET_SOURCE_DIR "${CMAKE_SOURCE_DIR}/Assets")
+set(EXECUTABLE_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+
+# Add a custom target to copy the assets
+add_custom_command(
+    TARGET chessSDL3 POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+    "${ASSET_SOURCE_DIR}"
+    "${EXECUTABLE_OUTPUT_DIR}/Assets"
+    COMMENT "Copying runtime assets to the build directory..."
+)

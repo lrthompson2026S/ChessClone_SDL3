@@ -1,6 +1,12 @@
+#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
+#include <SDL3Error.hpp>
+#include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <stdexcept>
 #include <string>
 #include "Board.hpp"
 #include "FenError.hpp"
@@ -10,12 +16,105 @@ namespace chessSDL3
 {
 	using namespace types;
 
+	// Board Class
+
+	// Helper function definitions
+
+	// Converts a rank and file to a square bitmask
+	constexpr Square::Square Board::RFtoSquare( int rank, int file )
+	{
+		if ( rank < 1 || rank > 8 ) return Square::None;
+		if ( file < 1 || file > 8 ) return Square::None;
+
+		unsigned int bitPosition = ( ( rank - 1 ) * 8 ) + ( file - 1 );
+
+		// Now, create the bitboard representation for this position
+		// by shifting 1ULL (unsigned long long with the 0th bit set)
+		// by 'bitPosition' places to the left.
+		return static_cast< Square::Square >( 1ULL << bitPosition );
+	}
+
+	// Sets or unsets a bit on a bitboard
+	void Board::SetBit( bitboard &board, Square::Square square, bool on )
+	{
+		if ( on )
+		{
+			board |= square;
+		}
+		else
+		{
+			board &= ~square;
+		}
+	}
+
+	// Gets the state of a bit on a bitboard
+	bool Board::GetBit( bitboard board, Square::Square square )
+	{
+		return ( board & static_cast< bitboard >( square ) ) != 0;
+	}
+
+	// Gets the FEN character for a piece
+	char Board::GetFenChar( Color::Color color, Piece::Piece pieceType )
+	{
+		if ( color == Color::White )
+		{
+			switch ( pieceType )
+			{
+				case Piece::Pawn: return 'P';
+				case Piece::Knight: return 'N';
+				case Piece::Rook: return 'R';
+				case Piece::Bishop: return 'B';
+				case Piece::Queen: return 'Q';
+				case Piece::King: return 'K';
+				default: return 0;
+			}
+		}
+		else // color == Color::Black
+		{
+			switch ( pieceType )
+			{
+				case Piece::Pawn: return 'p';
+				case Piece::Knight: return 'n';
+				case Piece::Rook: return 'r';
+				case Piece::Bishop: return 'b';
+				case Piece::Queen: return 'q';
+				case Piece::King: return 'k';
+				default: return 0;
+			}
+		}
+	}
+
+	SDL_FRect *Board::GetBoardRenderRect( SDL_Renderer *renderer )
+	{
+		int w, h;
+		if ( !SDL_GetRenderOutputSize( renderer, &w, &h ) )
+		{
+			throw errors::SDL3Error( "Failed to get render output size.", SDL_GetError() );
+		}
+
+		float maxAvailable = std::min( w, h );
+
+		float xMid{ w / 2.0f }, yMid{ h / 2.0f };
+
+		float x0{ xMid - maxAvailable / 2.0f };
+		float y0{ yMid - maxAvailable / 2.0f };
+
+		return new SDL_FRect{ x0, y0, maxAvailable, maxAvailable };
+	}
+
+	// Constructor definitions
+
 	// Creates a standard starting board
-	Board::Board() : Board( FEN_START_BOARD )
+	Board::Board( SDL_Renderer *renderer ) :
+		Board( FEN_START_BOARD, renderer )
 	{}
 
 	// Creates a board from a FEN string
-	Board::Board( const std::string &fen ) : Dirty_( true )
+	Board::Board( const std::string &fen, SDL_Renderer *renderer ) :
+		Dirty_( true ),
+		Renderer_( renderer ),
+		CastlingRights_( 0b0000 ),
+		BoardSprite_( renderer )
 	{
 		// Initialize all bitboards to be completely empty
 		for ( int color = 0; color < Color::Count; ++color )
@@ -79,7 +178,7 @@ namespace chessSDL3
 						throw errors::FenError( fen, "Invalid character '" + std::string( 1, c ) + "' in piece placement section." );
 				}
 
-				if ( Square newPieceSquare = RFtoSquare( rank, file ); newPieceSquare != Square::None )
+				if ( Square::Square newPieceSquare = RFtoSquare( rank, file ); newPieceSquare != Square::None )
 				{
 					PlacePiece( newPieceColor, newPieceType, newPieceSquare );
 				}
@@ -139,7 +238,7 @@ namespace chessSDL3
 		{
 			throw errors::FenError( fen, "FEN string too short. Expected castling permissions." );
 		}
-		CastlingRights_ = 0b0000; // Default - other permissions will be or'd in
+
 		while ( it != fen.end() && *it != ' ' )
 		{
 			char c = *it;
@@ -288,16 +387,26 @@ namespace chessSDL3
 		{
 			throw errors::FenError( fen, "Extra characters found at the end of the FEN string." );
 		}
+
+		BoardSprite_.LoadImage( "Assets/Images/ChessboardSprite.png" );
 	}
 
-	// Todo
 	void Board::Update( SDL_Event &event )
-	{}
+	{
 
-	void Board::Render( SDL_Renderer *renderer )
-	{}
+	}
 
-	// Todo
+	void Board::Render()
+	{
+		if ( !Dirty_ ) return;
+		SDL_RenderClear( Renderer_ );
+
+		BoardSprite_.Render( GetBoardRenderRect( Renderer_ ) );
+
+		SDL_RenderPresent( Renderer_ );
+		Dirty_ = false;
+	}
+
 	std::string Board::ToString() const
 	{
 		char boardStr[ 73 ] = { 0 };
@@ -362,7 +471,7 @@ namespace chessSDL3
 			for ( int file = 0; file < 8; ++file )
 			{
 				// Use bit position directly for iteration
-				Square currentSquare = static_cast< Square >( 1ULL << ( ( rank * 8 ) + file ) );
+				Square::Square currentSquare = static_cast< Square::Square >( 1ULL << ( ( rank * 8 ) + file ) );
 				char pieceChar = 0;
 
 				for ( int color = 0; color < Color::Count; ++color )
@@ -424,7 +533,7 @@ namespace chessSDL3
 		fen += castlingRights;
 		fen += " ";
 
-		// Part 4: En Passant Square - FIX IS HERE
+		// Part 4: En Passant Square
 		if ( EnPassantSquare_ == Square::None )
 		{
 			fen += "-";
@@ -469,28 +578,72 @@ namespace chessSDL3
 		return fen;
 	}
 
-	// Todo
-	void Board::PlacePiece( Color::Color color, Piece::Piece pieceType, Square square )
+	void Board::PlacePiece( Color::Color color, Piece::Piece pieceType, Square::Square square )
 	{
 		SetBit( Pieces_[ color ][ pieceType ], square, true );
 		SetBit( Occupied_[ color ], square, true );
 	}
 
-	// Todo
-	void Board::SetBit( bitboard &board, Square square, bool on )
+	// Getter definitions
+
+	bool Board::IsDirty() const
 	{
-		if ( on )
-		{
-			board |= square;
-		}
-		else
-		{
-			board &= ~square;
-		}
+		return Dirty_;
+	}
+	size_t Board::GetHalfMoveClock() const
+	{
+		return HalfMoveClock_;
+	}
+	size_t Board::GetFullMoveClock() const
+	{
+		return FullMoveClock_;
+	}
+	Color::Color Board::GetCurrentSide() const
+	{
+		return CurrentSide_;
 	}
 
-	bool Board::GetBit( bitboard board, Square square )
+	const bitboard &Board::GetOccupied( Color::Color color ) const
 	{
-		return ( board & static_cast< bitboard >( square ) ) != 0;
+		if ( color >= Color::Count )
+		{
+			throw std::out_of_range( "Invalid color for GetOccupied." );
+		}
+		return Occupied_[ color ];
+	}
+
+	bitboard Board::GetAllOccupied() const
+	{
+		return Occupied_[ Color::White ] | Occupied_[ Color::Black ];
+	}
+
+	const bitboard &Board::GetPieces( Color::Color color, Piece::Piece pieceType ) const
+	{
+		if ( color >= Color::Count || pieceType >= Piece::Count )
+		{
+			throw std::out_of_range( "Invalid color or piece type for GetPieces." );
+		}
+		return Pieces_[ color ][ pieceType ];
+	}
+
+	uint8_t Board::GetCastlingRights() const
+	{
+		return CastlingRights_;
+	}
+
+	Square::Square Board::GetEnPassantSquare() const
+	{
+		return EnPassantSquare_;
+	}
+
+	void Board::SetRenderer( SDL_Renderer *renderer )
+	{
+		this->Renderer_ = renderer;
+		BoardSprite_.SetRenderer( renderer );
+	}
+
+	void Board::SetDirty( bool dirty )
+	{
+		this->Dirty_ = dirty;
 	}
 }

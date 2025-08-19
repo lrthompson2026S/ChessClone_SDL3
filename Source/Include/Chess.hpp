@@ -28,10 +28,8 @@ namespace chessSDL3
 		static bool IsRunning();
 	private:
 		/* Singleton Enforcement */
-
 		// Private constructor for the singleton pattern
-		Chess() : Window_( nullptr ), Renderer_( nullptr ), IsRunning_( true )
-		{}
+		Chess();
 		// Destructor for cleanup
 		~Chess();
 
@@ -57,7 +55,7 @@ namespace chessSDL3
 		static constexpr int WINDOW_MIN_HEIGHT{ 420 };
 
 		// Window Name
-		static constexpr const char *WINDOW_TITLE{ "Chess.com Clone with SDL3" };
+		static constexpr const char *WINDOW_TITLE{ "CHESS W/ SDL3" };
 
 		// SDL Window instance
 		SDL_Window *Window_;
@@ -72,5 +70,4 @@ namespace chessSDL3
 
 		Board GameBoard_;
 	};
-
 }
