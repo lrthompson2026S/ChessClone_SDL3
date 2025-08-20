@@ -6,6 +6,32 @@ namespace chessSDL3
 	{
 		using bitboard = unsigned long long;
 
+		namespace Piece
+		{
+			enum Piece : size_t
+			{
+				Rook = 0,
+				Bishop = 1,
+				King = 2,
+				Queen = 3,
+				Knight = 4,
+				Pawn = 5,
+				Count = 6,
+				None = 7
+			};
+		}
+
+		namespace Color
+		{
+			enum Color : size_t
+			{
+				White = 0,
+				Black = 1,
+				Count = 2
+			};
+
+		}
+
 		namespace Square
 		{
 			enum Square : bitboard
@@ -21,31 +47,12 @@ namespace chessSDL3
 				A8 = 1ULL << 56, B8 = 1ULL << 57, C8 = 1ULL << 58, D8 = 1ULL << 59, E8 = 1ULL << 60, F8 = 1ULL << 61, G8 = 1ULL << 62, H8 = 1ULL << 63,
 				None = 0ULL
 			};
-		}
 
-		namespace Piece
-		{
-			enum Piece : size_t
+			struct Data
 			{
-				Rook = 0,
-				Bishop = 1,
-				King = 2,
-				Queen = 3,
-				Knight = 4,
-				Pawn = 5,
-				Count = 6
+				Piece::Piece type;
+				Color::Color color;
 			};
-		}
-
-		namespace Color
-		{
-			enum Color : size_t
-			{
-				White = 0,
-				Black = 1,
-				Count = 2
-			};
-
 		}
 	}
 }

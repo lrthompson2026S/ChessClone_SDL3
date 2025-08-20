@@ -1,3 +1,4 @@
+#include <FenError.hpp>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
@@ -5,7 +6,10 @@
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_version.h>
 #include <SDL3/SDL_video.h>
+#include <STBIError.hpp>
 #include <cstdio>
+#include <exception>
+#include <iostream>
 #include <print>
 #include "Board.hpp"
 #include "Chess.hpp"
@@ -13,6 +17,23 @@
 
 namespace chessSDL3
 {
+	constexpr SDL_InitFlags SDL_INIT_FLAGS{ SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS };
+	constexpr SDL_WindowFlags WINDOW_INIT_FLAGS{ SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED };
+	constexpr int WINDOW_START_WIDTH{ 800 };
+	constexpr int WINDOW_START_HEIGHT{ 800 };
+	constexpr const char *WINDOW_TITLE{ "CHESS W/ SDL3" };
+	constexpr struct RenderBackgroundColor
+	{
+		int r, g, b, a;
+
+		constexpr RenderBackgroundColor( int r, int g, int b, int a ) :
+			r( r ),
+			g( g ),
+			b( b ),
+			a( a )
+		{}
+	} RENDER_BACKGROUND_COLOR{ 11, 9, 8, 255 }; // Off-Black
+
 	// Class Constructors and Destructors
 
 	Chess::Chess() :
@@ -37,8 +58,58 @@ namespace chessSDL3
 		return instance;
 	}
 
+	int Chess::RunApp()
+	{
+		try
+		{
+			Chess::Init();
+			Chess::Play();
+			Chess::Shutdown();
+		}
+		catch ( const errors::SDL3Error &e )
+		{
+			// Catch and handle specific SDL errors
+			std::cerr << e.what() << std::endl;
+			Chess::Shutdown(); // Ensure no memory leaks on failure
+			return 1;
+		}
+		catch ( const errors::STBIError &e )
+		{
+			// Catch and handle specific stb_image errors
+			std::cerr << e.what() << std::endl;
+			Chess::Shutdown(); // Ensure no memory leaks on failure
+			return 1;
+		}
+		catch ( const errors::FenError &e )
+		{
+			// Catch and handle specific stb_image errors
+			std::cerr << e.what() << std::endl;
+			Chess::Shutdown(); // Ensure no memory leaks on failure
+			return 1;
+		}
+		catch ( const std::exception &e )
+		{
+			// Catch any other standard exceptions
+			std::cerr << "std::runtime_exception: " << e.what() << std::endl;
+			Chess::Shutdown(); // Ensure no memory leaks on failure
+			return 1;
+		}
+		catch ( ... )
+		{
+			// Catch any other unknown exceptions
+			std::cerr << "Unknown exception occurred." << std::endl;
+			Chess::Shutdown(); // Ensure no memory leaks on failure
+			return 1;
+		}
+
+		return 0;
+	}
+
 	void Chess::Init()
 	{
+		// While Chess can be lazy loaded, ensure it happens as the "first" action
+		Chess::GetInstance();
+
 		if ( !SDL_Init( SDL_INIT_FLAGS ) )
 		{
 			throw errors::SDL3Error( "Error: Initializing SDL failed", SDL_GetError() );
@@ -60,8 +131,10 @@ namespace chessSDL3
 			throw errors::SDL3Error( "Error: Creating SDL renderer failed", SDL_GetError() );
 		}
 		SDL_SetRenderVSync( Chess::GetInstance().Renderer_, true );
-		SDL_SetRenderDrawColor( Chess::GetInstance().Renderer_, 212, 165, 124, 255 );
+		SDL_SetRenderDrawColor( Chess::GetInstance().Renderer_, RENDER_BACKGROUND_COLOR.r, RENDER_BACKGROUND_COLOR.g, RENDER_BACKGROUND_COLOR.b, RENDER_BACKGROUND_COLOR.a );
 		Chess::GetInstance().GameBoard_.SetRenderer( Chess::GetInstance().Renderer_ );
+
+		Chess::GetInstance().GameBoard_.LoadAssets();
 	}
 
 	void Chess::Play()

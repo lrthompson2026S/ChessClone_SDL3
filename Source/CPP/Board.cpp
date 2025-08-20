@@ -1,3 +1,4 @@
+#include <FenError.hpp>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_rect.h>
@@ -6,35 +7,39 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <iterator>
+#include <sstream> // Added for stringstream
 #include <stdexcept>
 #include <string>
 #include "Board.hpp"
-#include "FenError.hpp"
 #include "Types.hpp"
 
 namespace chessSDL3
 {
 	using namespace types;
 
-	// Board Class
+	constexpr size_t BOARD_UNSCALED_SIDE_LENGTH = 3360;
+	constexpr size_t BOARD_UNSCALED_BORDER_OFFSET = 80;
+	constexpr size_t BOARD_UNSCALED_PIECE_SIZE = 400;
 
-	// Helper function definitions
-
-	// Converts a rank and file to a square bitmask
+	// Helper function definitions remain unchanged for now
 	constexpr Square::Square Board::RFtoSquare( int rank, int file )
 	{
-		if ( rank < 1 || rank > 8 ) return Square::None;
-		if ( file < 1 || file > 8 ) return Square::None;
-
+		if ( rank < 1 || rank > 8 || file < 1 || file > 8 ) return Square::None;
 		unsigned int bitPosition = ( ( rank - 1 ) * 8 ) + ( file - 1 );
-
-		// Now, create the bitboard representation for this position
-		// by shifting 1ULL (unsigned long long with the 0th bit set)
-		// by 'bitPosition' places to the left.
 		return static_cast< Square::Square >( 1ULL << bitPosition );
 	}
 
-	// Sets or unsets a bit on a bitboard
+	constexpr size_t Board::SquareToIndex( Square::Square square )
+	{
+		if ( square == Square::None ) return -1;
+		for ( int i = 0; i < 64; i++ )
+		{
+			if ( square & ( 1ULL << i ) ) return i;
+		}
+		return -1;
+	}
+
 	void Board::SetBit( bitboard &board, Square::Square square, bool on )
 	{
 		if ( on )
@@ -47,13 +52,11 @@ namespace chessSDL3
 		}
 	}
 
-	// Gets the state of a bit on a bitboard
 	bool Board::GetBit( bitboard board, Square::Square square )
 	{
 		return ( board & static_cast< bitboard >( square ) ) != 0;
 	}
 
-	// Gets the FEN character for a piece
 	char Board::GetFenChar( Color::Color color, Piece::Piece pieceType )
 	{
 		if ( color == Color::White )
@@ -84,172 +87,156 @@ namespace chessSDL3
 		}
 	}
 
-	SDL_FRect *Board::GetBoardRenderRect( SDL_Renderer *renderer )
-	{
-		int w, h;
-		if ( !SDL_GetRenderOutputSize( renderer, &w, &h ) )
-		{
-			throw errors::SDL3Error( "Failed to get render output size.", SDL_GetError() );
-		}
-
-		float maxAvailable = std::min( w, h );
-
-		float xMid{ w / 2.0f }, yMid{ h / 2.0f };
-
-		float x0{ xMid - maxAvailable / 2.0f };
-		float y0{ yMid - maxAvailable / 2.0f };
-
-		return new SDL_FRect{ x0, y0, maxAvailable, maxAvailable };
-	}
-
-	// Constructor definitions
-
-	// Creates a standard starting board
+	// Board Class
 	Board::Board( SDL_Renderer *renderer ) :
 		Board( FEN_START_BOARD, renderer )
 	{}
 
-	// Creates a board from a FEN string
 	Board::Board( const std::string &fen, SDL_Renderer *renderer ) :
 		Dirty_( true ),
 		Renderer_( renderer ),
 		CastlingRights_( 0b0000 ),
-		BoardSprite_( renderer )
+		BoardSprite_( renderer ),
+		PieceSprites_( renderer )
 	{
-		// Initialize all bitboards to be completely empty
+		// Initialize state
 		for ( int color = 0; color < Color::Count; ++color )
 		{
-			Occupied_[ color ] = 0ULL;
+			OccupiedSquares_[ color ] = 0ULL;
 			for ( int pieceType = 0; pieceType < Piece::Count; ++pieceType )
 			{
-				Pieces_[ color ][ pieceType ] = 0ULL;
+				PieceBitboards_[ color ][ pieceType ] = 0ULL;
 			}
 		}
 
+		for ( int i = 0; i < 64; ++i )
+		{
+			SquareData_[ i ].type = Piece::None;
+		}
+
 		std::string::const_iterator it = fen.begin();
+
+		// Refactored FEN Parsing
+		ParseFenPiecePlacement( it, fen );
+		ParseFenActiveColor( it, fen );
+		ParseFenCastlingRights( it, fen );
+		ParseFenEnPassant( it, fen );
+		ParseFenHalfMoveClock( it, fen );
+		ParseFenFullMoveClock( it, fen );
+
+		if ( it != fen.end() )
+		{
+			throw errors::FenError( fen, "Extra characters found at the end of the FEN string." );
+		}
+	}
+
+	// The old constructor body is now a set of dedicated functions
+	void Board::ParseFenPiecePlacement( std::string::const_iterator &it, const std::string &fen )
+	{
 		int rank = 8, file = 1;
 		int rankSlashCount = 0;
 
-		// --- 1. Parse Piece Placement ---
 		while ( it != fen.end() && *it != ' ' )
 		{
 			char c = *it;
-
 			if ( c == '/' )
 			{
 				rankSlashCount++;
 				if ( file != 9 )
-				{ // 9 because file is incremented after placing a piece or skipping empty squares
-					throw errors::FenError( fen, "Rank " + std::to_string( rank ) + " has too few or too many squares. Expected 8, found " + std::to_string( file - 1 ) );
+				{
+					std::ostringstream oss;
+					oss << "Rank " << rank << " has too few or too many squares. Expected 8, found " << ( file - 1 );
+					throw errors::FenError( fen, oss.str() );
 				}
 				rank--;
-				file = 1; // Reset file for the new rank
+				file = 1;
 			}
 			else if ( isdigit( c ) )
 			{
 				int emptySquares = c - '0';
 				if ( file + emptySquares > 9 )
-				{ // Check if skipping squares goes beyond the rank
-					throw errors::FenError( fen, "Too many empty squares specified in rank " + std::to_string( rank ) + " for file " + std::to_string( file ) );
+				{
+					throw errors::FenError( fen, "Too many empty squares specified in rank." );
 				}
 				file += emptySquares;
 			}
 			else
 			{
-				 // Handle piece characters
-				Color::Color newPieceColor;
-				Piece::Piece newPieceType;
-
+				Square::Data newPiece{};
 				switch ( c )
 				{
-					case 'p': newPieceColor = Color::Black; newPieceType = Piece::Pawn; break;
-					case 'r': newPieceColor = Color::Black; newPieceType = Piece::Rook; break;
-					case 'n': newPieceColor = Color::Black; newPieceType = Piece::Knight; break;
-					case 'b': newPieceColor = Color::Black; newPieceType = Piece::Bishop; break;
-					case 'q': newPieceColor = Color::Black; newPieceType = Piece::Queen; break;
-					case 'k': newPieceColor = Color::Black; newPieceType = Piece::King; break;
-					case 'P': newPieceColor = Color::White; newPieceType = Piece::Pawn; break;
-					case 'R': newPieceColor = Color::White; newPieceType = Piece::Rook; break;
-					case 'N': newPieceColor = Color::White; newPieceType = Piece::Knight; break;
-					case 'B': newPieceColor = Color::White; newPieceType = Piece::Bishop; break;
-					case 'Q': newPieceColor = Color::White; newPieceType = Piece::Queen; break;
-					case 'K': newPieceColor = Color::White; newPieceType = Piece::King; break;
+					case 'p': newPiece.color = Color::Black; newPiece.type = Piece::Pawn; break;
+					case 'r': newPiece.color = Color::Black; newPiece.type = Piece::Rook; break;
+					case 'n': newPiece.color = Color::Black; newPiece.type = Piece::Knight; break;
+					case 'b': newPiece.color = Color::Black; newPiece.type = Piece::Bishop; break;
+					case 'q': newPiece.color = Color::Black; newPiece.type = Piece::Queen; break;
+					case 'k': newPiece.color = Color::Black; newPiece.type = Piece::King; break;
+					case 'P': newPiece.color = Color::White; newPiece.type = Piece::Pawn; break;
+					case 'R': newPiece.color = Color::White; newPiece.type = Piece::Rook; break;
+					case 'N': newPiece.color = Color::White; newPiece.type = Piece::Knight; break;
+					case 'B': newPiece.color = Color::White; newPiece.type = Piece::Bishop; break;
+					case 'Q': newPiece.color = Color::White; newPiece.type = Piece::Queen; break;
+					case 'K': newPiece.color = Color::White; newPiece.type = Piece::King; break;
 					default:
-						throw errors::FenError( fen, "Invalid character '" + std::string( 1, c ) + "' in piece placement section." );
+						throw errors::FenError( fen, "Invalid character in piece placement section." );
 				}
 
 				if ( Square::Square newPieceSquare = RFtoSquare( rank, file ); newPieceSquare != Square::None )
 				{
-					PlacePiece( newPieceColor, newPieceType, newPieceSquare );
+					PlacePiece( newPiece.color, newPiece.type, newPieceSquare );
 				}
 				else
 				{
-						 // This case should ideally be caught by the file != 9 check above,
-						 // but as a safeguard, if RFtoSquare returns None, it indicates an issue.
-					throw errors::FenError( fen, "Invalid rank/file combination for placing piece: rank " + std::to_string( rank ) + ", file " + std::to_string( file ) );
+					throw errors::FenError( fen, "Invalid rank/file combination for placing piece." );
 				}
-				file++; // Move to the next file after placing a piece
+				file++;
 			}
 			++it;
 		}
 
-		// Validate rank count
 		if ( rankSlashCount != 7 )
 		{
-			throw errors::FenError( fen, "Invalid number of rank separators. Expected 7, found " + std::to_string( rankSlashCount ) );
+			throw errors::FenError( fen, "Invalid number of rank separators. Expected 7." );
 		}
-		// After parsing all ranks, the last rank must also have 8 squares
 		if ( file != 9 && rank == 1 )
-		{ // Only check for rank 1, as previous ranks were checked at '/'
-			throw errors::FenError( fen, "Last rank has too few or too many squares. Expected 8, found " + std::to_string( file - 1 ) );
+		{
+			throw errors::FenError( fen, "Last rank has too few or too many squares. Expected 8." );
 		}
-
-		// Ensure there's a space after the piece placement
 		if ( it == fen.end() || *it != ' ' )
 		{
 			throw errors::FenError( fen, "Missing space after piece placement section." );
 		}
-		++it; // Skip the space
+		++it;
+	}
 
-		// --- 2. Parse Active Color ---
-		if ( it == fen.end() )
-		{
-			throw errors::FenError( fen, "FEN string too short. Expected active color." );
-		}
+	void Board::ParseFenActiveColor( std::string::const_iterator &it, const std::string &fen )
+	{
+		if ( it == fen.end() ) throw errors::FenError( fen, "FEN string too short. Expected active color." );
 		char activeColorChar = *it;
 		switch ( activeColorChar )
 		{
 			case 'w': CurrentSide_ = Color::White; break;
 			case 'b': CurrentSide_ = Color::Black; break;
 			default:
-				throw errors::FenError( fen, "Invalid character for active color: '" + std::string( 1, activeColorChar ) + "'. Expected 'w' (White) or 'b' (Black)." );
+				throw errors::FenError( fen, "Invalid character for active color." );
 		}
-		++it; // Move past the active color character
+		++it;
+		if ( it == fen.end() || *it != ' ' ) throw errors::FenError( fen, "Missing space after active color section." );
+		++it;
+	}
 
-		// Ensure there's a space after the active color selection
-		if ( it == fen.end() || *it != ' ' )
-		{
-			throw errors::FenError( fen, "Missing space after active color section." );
-		}
-		++it; // Skip the space
-
-		// --- 3. Castling Availability ---
-		if ( it == fen.end() )
-		{
-			throw errors::FenError( fen, "FEN string too short. Expected castling permissions." );
-		}
-
+	void Board::ParseFenCastlingRights( std::string::const_iterator &it, const std::string &fen )
+	{
+		if ( it == fen.end() ) throw errors::FenError( fen, "FEN string too short. Expected castling permissions." );
+		CastlingRights_ = 0;
 		while ( it != fen.end() && *it != ' ' )
 		{
 			char c = *it;
-
-			// If no castling rights
 			if ( c == '-' )
 			{
 				++it;
 				break;
 			}
-
 			switch ( c )
 			{
 				case 'K': CastlingRights_ |= WHITE_KINGSIDE_PERMISSION; break;
@@ -257,25 +244,17 @@ namespace chessSDL3
 				case 'k': CastlingRights_ |= BLACK_KINGSIDE_PERMISSION; break;
 				case 'q': CastlingRights_ |= BLACK_QUEENSIDE_PERMISSION; break;
 				default:
-					throw errors::FenError( fen, "Invalid character '" + std::string( 1, c ) + "' in castling permissions section." );
+					throw errors::FenError( fen, "Invalid character in castling permissions section." );
 			}
-
 			++it;
 		}
+		if ( it == fen.end() || *it != ' ' ) throw errors::FenError( fen, "Missing space after castling permissions section." );
+		++it;
+	}
 
-		// Ensure there's a space after the castling permissions
-		if ( it == fen.end() || *it != ' ' )
-		{
-			throw errors::FenError( fen, "Missing space after castling permissions section." );
-		}
-		++it; // Skip the space
-
-		// --- 4. En Passant Square ---
-		if ( it == fen.end() )
-		{
-			throw errors::FenError( fen, "FEN string too short. Expected en passant square." );
-		}
-
+	void Board::ParseFenEnPassant( std::string::const_iterator &it, const std::string &fen )
+	{
+		if ( it == fen.end() ) throw errors::FenError( fen, "FEN string too short. Expected en passant square." );
 		if ( *it == '-' )
 		{
 			EnPassantSquare_ = Square::None;
@@ -283,179 +262,150 @@ namespace chessSDL3
 		}
 		else
 		{
+			if ( std::distance( it, fen.end() ) < 2 ) throw errors::FenError( fen, "En passant square string too short." );
 			int file, rank;
-			switch ( *it )
+			char fileChar = *it;
+			if ( fileChar >= 'a' && fileChar <= 'h' )
 			{
-				case 'a':
-				case 'b':
-				case 'c':
-				case 'd':
-				case 'e':
-				case 'f':
-				case 'g':
-				case 'h':
-					file = ( *it - 'a' ) + 1; // Convert char file to int file (eg. ('e' - 'a') + 1 == (101 - 97) + 1 == 5th file)
-					break;
-				default:
-					throw errors::FenError( fen, "Unexpected En Passant square file: '" + std::string( 1, *it ) + "'. Expected file 'a'-'h'." );
+				file = ( fileChar - 'a' ) + 1;
+			}
+			else
+			{
+				throw errors::FenError( fen, "Unexpected En Passant square file." );
 			}
 			++it;
-			switch ( *it )
+			char rankChar = *it;
+			if ( rankChar >= '1' && rankChar <= '8' )
 			{
-				case '1':
-				case '2':
-				case '3':
-				case '4':
-				case '5':
-				case '6':
-				case '7':
-				case '8':
-					rank = *it - '0'; // Convert char file to int file (eg. '7' - '0' == 55 - 48 == 7th rank)
-					break;
-				default:
-					throw errors::FenError( fen, "Unexpected En Passant square rank: '" + std::string( 1, *it ) + "'. Expected rank '1'-'8'." );
+				rank = rankChar - '0';
+			}
+			else
+			{
+				throw errors::FenError( fen, "Unexpected En Passant square rank." );
 			}
 			++it;
 
 			EnPassantSquare_ = RFtoSquare( rank, file );
-			if ( EnPassantSquare_ == Square::None )
-			{
-				throw errors::FenError( fen, "Unexpected En Passant square at rank/file. Rank: '" + std::to_string( rank ) + "', File: '" + std::string( 1, ( file + 'a' ) - 1 ) + "'." );
-			}
+			if ( EnPassantSquare_ == Square::None ) throw errors::FenError( fen, "Invalid En Passant square." );
 		}
+		if ( it == fen.end() || *it != ' ' ) throw errors::FenError( fen, "Missing space after En Passant square section." );
+		++it;
+	}
 
-		// Ensure there's a space after the En Passant square
-		if ( it == fen.end() || *it != ' ' )
-		{
-			throw errors::FenError( fen, "Missing space after En Passant square section." );
-		}
-		++it; // Skip the space
-
-		// --- 5. Half Move Clocks ---
-		if ( it == fen.end() )
-		{
-			throw errors::FenError( fen, "FEN string too short. Expected half move clock." );
-		}
-
+	void Board::ParseFenHalfMoveClock( std::string::const_iterator &it, const std::string &fen )
+	{
+		if ( it == fen.end() ) throw errors::FenError( fen, "FEN string too short. Expected half move clock." );
 		HalfMoveClock_ = 0;
 		while ( it != fen.end() && *it != ' ' )
 		{
 			char c = *it;
-
-			if ( !isdigit( c ) )
-			{
-				throw errors::FenError( fen, "Unexpected non-digit character: '" + std::string( 1, c ) + "' in half move clock" );
-			}
-
-			HalfMoveClock_ *= 10; // Move the digits over one place to make space for new digit
-			HalfMoveClock_ += static_cast< size_t >( c ) - '0'; // convert char to actual int value form
-
+			if ( !isdigit( c ) ) throw errors::FenError( fen, "Unexpected non-digit character in half move clock." );
+			HalfMoveClock_ = HalfMoveClock_ * 10 + ( c - '0' );
 			++it;
 		}
+		if ( it == fen.end() || *it != ' ' ) throw errors::FenError( fen, "Missing space after half move clock section." );
+		++it;
+	}
 
-		// Ensure there's a space after the half move clock
-		if ( it == fen.end() || *it != ' ' )
-		{
-			throw errors::FenError( fen, "Missing space after half move clock section." );
-		}
-		++it; // Skip the space
-
-		// --- 6. Full Move Clocks ---
-		if ( it == fen.end() )
-		{
-			throw errors::FenError( fen, "FEN string too short. Expected full move clock." );
-		}
-
+	void Board::ParseFenFullMoveClock( std::string::const_iterator &it, const std::string &fen )
+	{
+		if ( it == fen.end() ) throw errors::FenError( fen, "FEN string too short. Expected full move clock." );
 		FullMoveClock_ = 0;
 		while ( it != fen.end() && *it != ' ' )
 		{
 			char c = *it;
-
-			if ( !isdigit( c ) )
-			{
-				throw errors::FenError( fen, "Unexpected non-digit character: '" + std::string( 1, c ) + "' in full move clock" );
-			}
-
-			FullMoveClock_ *= 10; // Move the digits over one place to make space for new digit
-			FullMoveClock_ += static_cast< size_t >( c ) - '0'; // convert char to actual int value form
-
+			if ( !isdigit( c ) ) throw errors::FenError( fen, "Unexpected non-digit character in full move clock." );
+			FullMoveClock_ = FullMoveClock_ * 10 + ( ( static_cast< unsigned long long >( c ) ) - '0' );
 			++it;
 		}
-
-		// Ensure the fen string has no left over information
-		if ( it != fen.end() )
-		{
-			throw errors::FenError( fen, "Extra characters found at the end of the FEN string." );
-		}
-
-		BoardSprite_.LoadImage( "Assets/Images/ChessboardSprite.png" );
 	}
 
 	void Board::Update( SDL_Event &event )
-	{
+	{}
 
+	void Board::LoadAssets()
+	{
+		BoardSprite_.LoadImage( "Assets/Images/ChessboardSprite.png" );
+		PieceSprites_.LoadSheet(
+			"Assets/Images/PieceSprites.png",
+			BOARD_UNSCALED_PIECE_SIZE, BOARD_UNSCALED_PIECE_SIZE,
+			Color::Count, Piece::Count
+		);
+	}
+
+	void Board::RenderPieces( SDL_FRect *boardRect ) const
+	{
+		float renderScale = ( boardRect->w ) / BOARD_UNSCALED_SIDE_LENGTH;
+		float borderOffsetX = renderScale * BOARD_UNSCALED_BORDER_OFFSET + boardRect->x;
+		float borderOffsetY = renderScale * BOARD_UNSCALED_BORDER_OFFSET + boardRect->y;
+		float pieceSize = renderScale * BOARD_UNSCALED_PIECE_SIZE;
+
+		for ( int rank = 7; rank >= 0; --rank )
+		{
+			for ( int file = 0; file < 8; ++file )
+			{
+				Square::Data piece = SquareData_[ rank * 8 + file ];
+				if ( piece.type == Piece::None ) continue;
+				int renderY = borderOffsetY + ( ( 7 - rank ) * pieceSize );
+				int renderX = borderOffsetX + ( file * pieceSize );
+				PieceSprites_.RenderFrame( piece.color, piece.type, renderX, renderY, pieceSize, pieceSize );
+			}
+		}
+	}
+
+	void Board::GetBoardRenderRect( SDL_FRect *rect ) const
+	{
+		int w, h;
+		if ( !SDL_GetRenderOutputSize( Renderer_, &w, &h ) )
+		{
+			throw errors::SDL3Error( "Failed to get render output size.", SDL_GetError() );
+		}
+		float maxSideLen = std::min( w, h );
+		float xMid{ w / 2.0f }, yMid{ h / 2.0f };
+		float x0{ xMid - maxSideLen / 2.0f };
+		float y0{ yMid - maxSideLen / 2.0f };
+		rect->x = x0;
+		rect->y = y0;
+		rect->w = maxSideLen;
+		rect->h = maxSideLen;
 	}
 
 	void Board::Render()
 	{
 		if ( !Dirty_ ) return;
 		SDL_RenderClear( Renderer_ );
-
-		BoardSprite_.Render( GetBoardRenderRect( Renderer_ ) );
-
+		static SDL_FRect boardSize;
+		GetBoardRenderRect( &boardSize );
+		BoardSprite_.Render( &boardSize );
+		RenderPieces( &boardSize );
 		SDL_RenderPresent( Renderer_ );
 		Dirty_ = false;
 	}
 
 	std::string Board::ToString() const
 	{
-		char boardStr[ 73 ] = { 0 };
-
-		const char pieceChars[ Color::Count ][ Piece::Count ] = {
-		// White pieces
-		{ 'R', 'B', 'K', 'Q', 'N', 'P' },
-		// Black pieces
-		{ 'r', 'b', 'k', 'q', 'n', 'p' }
+		std::string boardStr;
+		static const char pieceChars[ Color::Count ][ Piece::Count ] = {
+			{ 'R', 'B', 'K', 'Q', 'N', 'P' },
+			{ 'r', 'b', 'k', 'q', 'n', 'p' }
 		};
 
-		int i = 0;
-		// Iterate through ranks from 8 down to 1
 		for ( int rank = 7; rank >= 0; --rank )
-		{ // Rank 7 is 8th rank (A8-H8), Rank 0 is 1st rank (A1-H1)
+		{
 			for ( int file = 0; file < 8; ++file )
-			{ // File 0 is A, File 7 is H
-				char pieceChar = '.'; // Default to empty square
-
-				// Calculate the current square's bitboard value
-				bitboard currentSquareBit = 1ULL << ( rank * 8 + file );
-
-				// Check for black pieces first (they take precedence for printing, though either order works)
-				for ( int p = 0; p < Piece::Count; ++p )
+			{
+				Square::Data piece = SquareData_[ rank * 8 + file ];
+				if ( piece.type != Piece::None )
 				{
-					if ( Pieces_[ Color::Black ][ p ] & currentSquareBit )
-					{
-						pieceChar = pieceChars[ Color::Black ][ p ];
-						break; // Found a black piece, move to the next square
-					}
+					boardStr += pieceChars[ piece.color ][ piece.type ];
 				}
-
-				// If no black piece was found, check for white pieces
-				if ( pieceChar == '.' )
-				{ // Only check white if no black piece was found on this square
-					for ( int p = 0; p < Piece::Count; ++p )
-					{
-						if ( Pieces_[ Color::White ][ p ] & currentSquareBit )
-						{
-							pieceChar = pieceChars[ Color::White ][ p ];
-							break; // Found a white piece, move to the next square
-						}
-					}
+				else
+				{
+					boardStr += '.';
 				}
-				boardStr[ i++ ] = pieceChar;
 			}
-			boardStr[ i++ ] = '\n';
+			boardStr += '\n';
 		}
-
 		return boardStr;
 	}
 
@@ -465,12 +415,10 @@ namespace chessSDL3
 		std::string piecePlacement;
 		int emptySquares = 0;
 
-		// Part 1: Piece Placement
 		for ( int rank = 7; rank >= 0; --rank )
 		{
 			for ( int file = 0; file < 8; ++file )
 			{
-				// Use bit position directly for iteration
 				Square::Square currentSquare = static_cast< Square::Square >( 1ULL << ( ( rank * 8 ) + file ) );
 				char pieceChar = 0;
 
@@ -478,16 +426,13 @@ namespace chessSDL3
 				{
 					for ( int pieceType = 0; pieceType < Piece::Count; ++pieceType )
 					{
-						if ( GetBit( Pieces_[ color ][ pieceType ], currentSquare ) )
+						if ( GetBit( PieceBitboards_[ color ][ pieceType ], currentSquare ) )
 						{
 							pieceChar = GetFenChar( static_cast< Color::Color >( color ), static_cast< Piece::Piece >( pieceType ) );
 							break;
 						}
 					}
-					if ( pieceChar != 0 )
-					{
-						break;
-					}
+					if ( pieceChar != 0 ) break;
 				}
 
 				if ( pieceChar != 0 )
@@ -510,39 +455,28 @@ namespace chessSDL3
 				piecePlacement += std::to_string( emptySquares );
 				emptySquares = 0;
 			}
-
-			if ( rank > 0 )
-			{
-				piecePlacement += "/";
-			}
+			if ( rank > 0 ) piecePlacement += "/";
 		}
 		fen += piecePlacement;
 		fen += " ";
 
-		// Part 2: Active Color
 		fen += ( CurrentSide_ == Color::White ) ? "w" : "b";
 		fen += " ";
 
-		// Part 3: Castling Availability
 		std::string castlingRights;
 		if ( CastlingRights_ & WHITE_KINGSIDE_PERMISSION ) castlingRights += "K";
 		if ( CastlingRights_ & WHITE_QUEENSIDE_PERMISSION ) castlingRights += "Q";
 		if ( CastlingRights_ & BLACK_KINGSIDE_PERMISSION ) castlingRights += "k";
 		if ( CastlingRights_ & BLACK_QUEENSIDE_PERMISSION ) castlingRights += "q";
-		if ( castlingRights.empty() ) castlingRights = "-";
-		fen += castlingRights;
+		fen += castlingRights.empty() ? "-" : castlingRights;
 		fen += " ";
 
-		// Part 4: En Passant Square
 		if ( EnPassantSquare_ == Square::None )
 		{
 			fen += "-";
 		}
 		else
 		{
-			// To find the file and rank from a bitmask, we need to find the bit's position
-			// The most robust way is to use a loop or bit manipulation tricks.
-			// A simple loop is the easiest to read and implement.
 			int bitPosition = -1;
 			for ( int i = 0; i < 64; ++i )
 			{
@@ -552,7 +486,6 @@ namespace chessSDL3
 					break;
 				}
 			}
-
 			if ( bitPosition != -1 )
 			{
 				int file = bitPosition % 8;
@@ -562,17 +495,13 @@ namespace chessSDL3
 			}
 			else
 			{
-		  // Should not happen if EnPassantSquare_ is a valid bitmask
 				fen += "-";
 			}
 		}
 		fen += " ";
 
-		// Part 5: Half-move Clock
 		fen += std::to_string( HalfMoveClock_ );
 		fen += " ";
-
-		// Part 6: Full-move Clock
 		fen += std::to_string( FullMoveClock_ );
 
 		return fen;
@@ -580,50 +509,60 @@ namespace chessSDL3
 
 	void Board::PlacePiece( Color::Color color, Piece::Piece pieceType, Square::Square square )
 	{
-		SetBit( Pieces_[ color ][ pieceType ], square, true );
-		SetBit( Occupied_[ color ], square, true );
+		if ( square == Square::None )
+		{
+			throw std::invalid_argument( "Cannot place piece at Square::None" );
+		}
+		SetBit( PieceBitboards_[ color ][ pieceType ], square, true );
+		SetBit( OccupiedSquares_[ color ], square, true );
+		if ( int s = Board::SquareToIndex( square ); s != -1 )
+		{
+			SquareData_[ s ].color = color;
+			SquareData_[ s ].type = pieceType;
+		}
 	}
-
-	// Getter definitions
 
 	bool Board::IsDirty() const
 	{
 		return Dirty_;
 	}
+
 	size_t Board::GetHalfMoveClock() const
 	{
 		return HalfMoveClock_;
 	}
+
 	size_t Board::GetFullMoveClock() const
 	{
 		return FullMoveClock_;
 	}
+
 	Color::Color Board::GetCurrentSide() const
 	{
 		return CurrentSide_;
 	}
 
-	const bitboard &Board::GetOccupied( Color::Color color ) const
+	const bitboard &Board::GetOccupiedSquares( Color::Color color ) const
 	{
 		if ( color >= Color::Count )
 		{
-			throw std::out_of_range( "Invalid color for GetOccupied." );
+			throw std::out_of_range( "Invalid color for GetOccupiedSquares." );
 		}
-		return Occupied_[ color ];
+		return OccupiedSquares_[ color ];
 	}
 
-	bitboard Board::GetAllOccupied() const
+	bitboard Board::GetAllOccupiedSquares() const
 	{
-		return Occupied_[ Color::White ] | Occupied_[ Color::Black ];
+		return OccupiedSquares_[ Color::White ] | OccupiedSquares_[ Color::Black ];
 	}
 
-	const bitboard &Board::GetPieces( Color::Color color, Piece::Piece pieceType ) const
+	const bitboard &Board::GetPieceBitboards( Color::Color color, Piece::Piece pieceType ) const
 	{
 		if ( color >= Color::Count || pieceType >= Piece::Count )
 		{
-			throw std::out_of_range( "Invalid color or piece type for GetPieces." );
+			throw std::out_of_range( "Invalid color or piece type for GetPieceBitboards." );
 		}
-		return Pieces_[ color ][ pieceType ];
+		return PieceBitboards_[ color ][ pieceType ];
 	}
 
 	uint8_t Board::GetCastlingRights() const
@@ -640,6 +579,7 @@ namespace chessSDL3
 	{
 		this->Renderer_ = renderer;
 		BoardSprite_.SetRenderer( renderer );
+		PieceSprites_.SetRenderer( renderer );
 	}
 
 	void Board::SetDirty( bool dirty )

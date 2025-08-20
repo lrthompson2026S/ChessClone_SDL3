@@ -98,6 +98,10 @@ namespace chessSDL3
 
 	void Sprite::LoadImage()
 	{
+		if ( !Renderer_ )
+		{
+			throw std::invalid_argument( "Sprite Renderer_ cannot be null when loading image." );
+		}
 		if ( ImageData_ == nullptr ) return;
 
 		SDL_Surface *loadedSurface = SDL_CreateSurfaceFrom( ImageData_->width, ImageData_->height, ImageData_->format, ImageData_->pixels, ImageData_->pitch );

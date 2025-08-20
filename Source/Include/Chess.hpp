@@ -1,6 +1,5 @@
 #pragma once
 
-#include <SDL3/SDL_init.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_video.h>
 #include "Board.hpp"
@@ -10,6 +9,8 @@ namespace chessSDL3
 	class Chess
 	{
 	public:
+		// Runs the Chess game application
+		static int RunApp();
 		// Initializes the Chess game
 		static void Init();
 		// Runs the main loop of the Chess game
@@ -36,26 +37,18 @@ namespace chessSDL3
 		Chess( const Chess & ) = delete;
 		Chess &operator=( const Chess & ) = delete;
 
-		// SDL Init Flags
-		static constexpr SDL_InitFlags SDL_INIT_FLAGS{ SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS };
+		// Background color for letter/pillarboxing
+		struct RenderBackgroundColor
+		{
+			int r, g, b, a;
 
-		/* Window */
-
-		// SDL Window Creation flags
-		static constexpr SDL_WindowFlags WINDOW_INIT_FLAGS{ SDL_WINDOW_RESIZABLE };
-
-		// Window Start Width
-		static constexpr int WINDOW_START_WIDTH{ 720 };
-		// Window Start Height
-		static constexpr int WINDOW_START_HEIGHT{ 720 };
-
-		// Window Min Width
-		static constexpr int WINDOW_MIN_WIDTH{ 420 };
-		// Window Min Height
-		static constexpr int WINDOW_MIN_HEIGHT{ 420 };
-
-		// Window Name
-		static constexpr const char *WINDOW_TITLE{ "CHESS W/ SDL3" };
+			constexpr RenderBackgroundColor( int r, int g, int b, int a ) :
+				r( r ),
+				g( g ),
+				b( b ),
+				a( a )
+			{}
+		};
 
 		// SDL Window instance
 		SDL_Window *Window_;
