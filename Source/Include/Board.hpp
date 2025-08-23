@@ -33,7 +33,7 @@ namespace chessSDL3
 		void LoadAssets();
 
 		static constexpr Square::Square RFtoSquare( int rank, int file );
-		static constexpr size_t SquareToIndex( Square::Square square );
+		static constexpr int SquareToIndex( Square::Square square );
 
 		bool IsDirty() const;
 		size_t GetHalfMoveClock() const;
@@ -51,6 +51,8 @@ namespace chessSDL3
 		void SetRenderer( SDL_Renderer *renderer );
 		void SetDirty( bool dirty );
 
+		void UpdateRenderSizes();
+
 	private:
 		// FEN Parsing Helper Functions
 		void ParseFenPiecePlacement( std::string::const_iterator &it, const std::string &fen );
@@ -60,6 +62,10 @@ namespace chessSDL3
 		void ParseFenHalfMoveClock( std::string::const_iterator &it, const std::string &fen );
 		void ParseFenFullMoveClock( std::string::const_iterator &it, const std::string &fen );
 
+		Square::Square MousePosToSquare( float x, float y ) const;
+
+		void HandleClick();
+
 		static constexpr uint8_t WHITE_KINGSIDE_PERMISSION{ 0b1000 };
 		static constexpr uint8_t WHITE_QUEENSIDE_PERMISSION{ 0b0100 };
 		static constexpr uint8_t BLACK_KINGSIDE_PERMISSION{ 0b0010 };
@@ -68,10 +74,19 @@ namespace chessSDL3
 		static void SetBit( bitboard &board, Square::Square square, bool on );
 		static bool GetBit( bitboard board, Square::Square square );
 		static char GetFenChar( Color::Color color, Piece::Piece pieceType );
-		void RenderPieces( SDL_FRect *boardRect ) const;
-		void GetBoardRenderRect( SDL_FRect *rect ) const;
+		void RenderPieces() const;
+		void UpdateBoardRenderRect();
 
 		SDL_Renderer *Renderer_;
+		struct
+		{
+			SDL_FRect rect;
+			float scale;
+			float borderOffsetX;
+			float borderOffsetY;
+			float pieceSize;
+		} RenderSizes_;
+
 		Sprite BoardSprite_;
 		Spritesheet PieceSprites_;
 
@@ -86,5 +101,6 @@ namespace chessSDL3
 
 		uint8_t CastlingRights_;
 		Square::Square EnPassantSquare_;
+		Square::Square SelectedSquare_;
 	};
 }

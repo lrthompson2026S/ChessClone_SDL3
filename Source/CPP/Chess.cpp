@@ -119,7 +119,8 @@ namespace chessSDL3
 
 		Chess::GetInstance().Window_ = SDL_CreateWindow( WINDOW_TITLE,
 														 WINDOW_START_WIDTH, WINDOW_START_HEIGHT,
-														 WINDOW_INIT_FLAGS );
+														 WINDOW_INIT_FLAGS
+		);
 		if ( !Chess::GetWindow() )
 		{
 			throw errors::SDL3Error( "Error: Creating SDL window failed", SDL_GetError() );
@@ -130,11 +131,15 @@ namespace chessSDL3
 		{
 			throw errors::SDL3Error( "Error: Creating SDL renderer failed", SDL_GetError() );
 		}
-		SDL_SetRenderVSync( Chess::GetInstance().Renderer_, true );
-		SDL_SetRenderDrawColor( Chess::GetInstance().Renderer_, RENDER_BACKGROUND_COLOR.r, RENDER_BACKGROUND_COLOR.g, RENDER_BACKGROUND_COLOR.b, RENDER_BACKGROUND_COLOR.a );
-		Chess::GetInstance().GameBoard_.SetRenderer( Chess::GetInstance().Renderer_ );
+		SDL_SetRenderVSync( Chess::GetRenderer(), true );
+		SDL_SetRenderDrawColor( Chess::GetRenderer(),
+								RENDER_BACKGROUND_COLOR.r, RENDER_BACKGROUND_COLOR.g, RENDER_BACKGROUND_COLOR.b,
+								RENDER_BACKGROUND_COLOR.a
+		);
 
-		Chess::GetInstance().GameBoard_.LoadAssets();
+		Chess::GetGameBoard()->SetRenderer( Chess::GetRenderer() );
+		Chess::GetGameBoard()->UpdateRenderSizes();
+		Chess::GetGameBoard()->LoadAssets();
 	}
 
 	void Chess::Play()
@@ -158,6 +163,8 @@ namespace chessSDL3
 
 						SDL_Rect newViewport = { 0, 0, newWidth, newHeight };
 						SDL_SetRenderViewport( Chess::GetRenderer(), &newViewport );
+
+						Chess::GetGameBoard()->UpdateRenderSizes();
 						Chess::GetGameBoard()->SetDirty( true );
 						break;
 					}

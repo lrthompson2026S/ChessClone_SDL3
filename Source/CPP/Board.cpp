@@ -1,14 +1,17 @@
 #include <FenError.hpp>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
-#include <SDL3/SDL_rect.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3Error.hpp>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
+#include <iostream>
 #include <iterator>
-#include <sstream> // Added for stringstream
+#include <ostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include "Board.hpp"
@@ -25,12 +28,13 @@ namespace chessSDL3
 	// Helper function definitions remain unchanged for now
 	constexpr Square::Square Board::RFtoSquare( int rank, int file )
 	{
-		if ( rank < 1 || rank > 8 || file < 1 || file > 8 ) return Square::None;
-		unsigned int bitPosition = ( ( rank - 1 ) * 8 ) + ( file - 1 );
+		// Note: Takes 0-indexed rank (0-7) and file (0-7)
+		if ( rank < 0 || rank >= 8 || file < 0 || file >= 8 ) return Square::None;
+		unsigned int bitPosition = ( rank * 8 ) + file;
 		return static_cast< Square::Square >( 1ULL << bitPosition );
 	}
 
-	constexpr size_t Board::SquareToIndex( Square::Square square )
+	constexpr int Board::SquareToIndex( Square::Square square )
 	{
 		if ( square == Square::None ) return -1;
 		for ( int i = 0; i < 64; i++ )
@@ -97,7 +101,8 @@ namespace chessSDL3
 		Renderer_( renderer ),
 		CastlingRights_( 0b0000 ),
 		BoardSprite_( renderer ),
-		PieceSprites_( renderer )
+		PieceSprites_( renderer ),
+		SelectedSquare_( Square::None )
 	{
 		// Initialize state
 		for ( int color = 0; color < Color::Count; ++color )
@@ -133,7 +138,7 @@ namespace chessSDL3
 	// The old constructor body is now a set of dedicated functions
 	void Board::ParseFenPiecePlacement( std::string::const_iterator &it, const std::string &fen )
 	{
-		int rank = 8, file = 1;
+		int rank = 7, file = 0;
 		int rankSlashCount = 0;
 
 		while ( it != fen.end() && *it != ' ' )
@@ -142,19 +147,19 @@ namespace chessSDL3
 			if ( c == '/' )
 			{
 				rankSlashCount++;
-				if ( file != 9 )
+				if ( file != 8 )
 				{
 					std::ostringstream oss;
-					oss << "Rank " << rank << " has too few or too many squares. Expected 8, found " << ( file - 1 );
+					oss << "Rank " << ( 8 - rank ) << " has too few or too many squares. Expected 8, found " << file;
 					throw errors::FenError( fen, oss.str() );
 				}
 				rank--;
-				file = 1;
+				file = 0; // Reset file to 0 for the next rank
 			}
 			else if ( isdigit( c ) )
 			{
 				int emptySquares = c - '0';
-				if ( file + emptySquares > 9 )
+				if ( file + emptySquares > 8 )
 				{
 					throw errors::FenError( fen, "Too many empty squares specified in rank." );
 				}
@@ -181,7 +186,8 @@ namespace chessSDL3
 						throw errors::FenError( fen, "Invalid character in piece placement section." );
 				}
 
-				if ( Square::Square newPieceSquare = RFtoSquare( rank, file ); newPieceSquare != Square::None )
+				Square::Square newPieceSquare = RFtoSquare( rank, file );
+				if ( newPieceSquare != Square::None )
 				{
 					PlacePiece( newPiece.color, newPiece.type, newPieceSquare );
 				}
@@ -198,7 +204,7 @@ namespace chessSDL3
 		{
 			throw errors::FenError( fen, "Invalid number of rank separators. Expected 7." );
 		}
-		if ( file != 9 && rank == 1 )
+		if ( file != 8 && rank == 0 )
 		{
 			throw errors::FenError( fen, "Last rank has too few or too many squares. Expected 8." );
 		}
@@ -267,7 +273,7 @@ namespace chessSDL3
 			char fileChar = *it;
 			if ( fileChar >= 'a' && fileChar <= 'h' )
 			{
-				file = ( fileChar - 'a' ) + 1;
+				file = fileChar - 'a'; // Now 0-indexed
 			}
 			else
 			{
@@ -277,7 +283,7 @@ namespace chessSDL3
 			char rankChar = *it;
 			if ( rankChar >= '1' && rankChar <= '8' )
 			{
-				rank = rankChar - '0';
+				rank = rankChar - '1'; // Now 0-indexed
 			}
 			else
 			{
@@ -320,8 +326,52 @@ namespace chessSDL3
 		}
 	}
 
+	Square::Square Board::MousePosToSquare( float x, float y ) const
+	{
+		x -= RenderSizes_.borderOffsetX;
+		y -= RenderSizes_.borderOffsetY;
+
+		// Use floorf() to correctly handle both positive and negative values
+		// by always rounding down.
+		int r = 7 - static_cast< int >( floorf( y / RenderSizes_.pieceSize ) );
+		int f = static_cast< int >( floorf( x / RenderSizes_.pieceSize ) );
+
+		return RFtoSquare( r, f );
+	}
+
+	void Board::HandleClick()
+	{
+		float x, y;
+		SDL_GetMouseState( &x, &y );
+		auto square = Board::MousePosToSquare( x, y );
+
+		switch ( SelectedSquare_ )
+		{
+			case Square::None:
+				// If clicked square contains piece
+				if ( SquareData_[ SquareToIndex( square ) ].type != Piece::None )
+				{
+					SelectedSquare_ = square;
+				}
+				break;
+			default:
+				// If non-board square clicked
+				if ( square == Square::None )
+				{
+					SelectedSquare_ = Square::None;
+					break;
+				}
+		}
+	}
+
 	void Board::Update( SDL_Event &event )
-	{}
+	{
+		switch ( event.type )
+		{
+			case( SDL_EVENT_MOUSE_BUTTON_DOWN ):
+				HandleClick();
+		}
+	}
 
 	void Board::LoadAssets()
 	{
@@ -333,27 +383,22 @@ namespace chessSDL3
 		);
 	}
 
-	void Board::RenderPieces( SDL_FRect *boardRect ) const
+	void Board::RenderPieces() const
 	{
-		float renderScale = ( boardRect->w ) / BOARD_UNSCALED_SIDE_LENGTH;
-		float borderOffsetX = renderScale * BOARD_UNSCALED_BORDER_OFFSET + boardRect->x;
-		float borderOffsetY = renderScale * BOARD_UNSCALED_BORDER_OFFSET + boardRect->y;
-		float pieceSize = renderScale * BOARD_UNSCALED_PIECE_SIZE;
-
 		for ( int rank = 7; rank >= 0; --rank )
 		{
 			for ( int file = 0; file < 8; ++file )
 			{
 				Square::Data piece = SquareData_[ rank * 8 + file ];
 				if ( piece.type == Piece::None ) continue;
-				int renderY = borderOffsetY + ( ( 7 - rank ) * pieceSize );
-				int renderX = borderOffsetX + ( file * pieceSize );
-				PieceSprites_.RenderFrame( piece.color, piece.type, renderX, renderY, pieceSize, pieceSize );
+				int renderY = RenderSizes_.borderOffsetY + ( ( 7 - rank ) * RenderSizes_.pieceSize );
+				int renderX = RenderSizes_.borderOffsetX + ( file * RenderSizes_.pieceSize );
+				PieceSprites_.RenderFrame( piece.color, piece.type, renderX, renderY, RenderSizes_.pieceSize, RenderSizes_.pieceSize );
 			}
 		}
 	}
 
-	void Board::GetBoardRenderRect( SDL_FRect *rect ) const
+	void Board::UpdateBoardRenderRect()
 	{
 		int w, h;
 		if ( !SDL_GetRenderOutputSize( Renderer_, &w, &h ) )
@@ -364,20 +409,20 @@ namespace chessSDL3
 		float xMid{ w / 2.0f }, yMid{ h / 2.0f };
 		float x0{ xMid - maxSideLen / 2.0f };
 		float y0{ yMid - maxSideLen / 2.0f };
-		rect->x = x0;
-		rect->y = y0;
-		rect->w = maxSideLen;
-		rect->h = maxSideLen;
+		RenderSizes_.rect.x = x0;
+		RenderSizes_.rect.y = y0;
+		RenderSizes_.rect.w = maxSideLen;
+		RenderSizes_.rect.h = maxSideLen;
 	}
 
 	void Board::Render()
 	{
 		if ( !Dirty_ ) return;
 		SDL_RenderClear( Renderer_ );
-		static SDL_FRect boardSize;
-		GetBoardRenderRect( &boardSize );
-		BoardSprite_.Render( &boardSize );
-		RenderPieces( &boardSize );
+
+		BoardSprite_.Render( &RenderSizes_.rect );
+		RenderPieces();
+
 		SDL_RenderPresent( Renderer_ );
 		Dirty_ = false;
 	}
@@ -419,7 +464,7 @@ namespace chessSDL3
 		{
 			for ( int file = 0; file < 8; ++file )
 			{
-				Square::Square currentSquare = static_cast< Square::Square >( 1ULL << ( ( rank * 8 ) + file ) );
+				auto currentSquare = RFtoSquare( rank, file );
 				char pieceChar = 0;
 
 				for ( int color = 0; color < Color::Count; ++color )
@@ -477,15 +522,7 @@ namespace chessSDL3
 		}
 		else
 		{
-			int bitPosition = -1;
-			for ( int i = 0; i < 64; ++i )
-			{
-				if ( EnPassantSquare_ & ( 1ULL << i ) )
-				{
-					bitPosition = i;
-					break;
-				}
-			}
+			int bitPosition = SquareToIndex( EnPassantSquare_ );
 			if ( bitPosition != -1 )
 			{
 				int file = bitPosition % 8;
@@ -515,7 +552,7 @@ namespace chessSDL3
 		}
 		SetBit( PieceBitboards_[ color ][ pieceType ], square, true );
 		SetBit( OccupiedSquares_[ color ], square, true );
-		if ( int s = Board::SquareToIndex( square ); s != -1 )
+		if ( auto s = Board::SquareToIndex( square ); s != -1 )
 		{
 			SquareData_[ s ].color = color;
 			SquareData_[ s ].type = pieceType;
@@ -578,6 +615,7 @@ namespace chessSDL3
 	void Board::SetRenderer( SDL_Renderer *renderer )
 	{
 		this->Renderer_ = renderer;
+		UpdateRenderSizes();
 		BoardSprite_.SetRenderer( renderer );
 		PieceSprites_.SetRenderer( renderer );
 	}
@@ -585,5 +623,15 @@ namespace chessSDL3
 	void Board::SetDirty( bool dirty )
 	{
 		this->Dirty_ = dirty;
+	}
+
+	void Board::UpdateRenderSizes()
+	{
+		UpdateBoardRenderRect();
+
+		RenderSizes_.scale = ( RenderSizes_.rect.w ) / BOARD_UNSCALED_SIDE_LENGTH;
+		RenderSizes_.borderOffsetX = RenderSizes_.scale * BOARD_UNSCALED_BORDER_OFFSET + RenderSizes_.rect.x;
+		RenderSizes_.borderOffsetY = RenderSizes_.scale * BOARD_UNSCALED_BORDER_OFFSET + RenderSizes_.rect.y;
+		RenderSizes_.pieceSize = RenderSizes_.scale * BOARD_UNSCALED_PIECE_SIZE;
 	}
 }
