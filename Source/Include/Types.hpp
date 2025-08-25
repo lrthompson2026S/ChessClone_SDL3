@@ -32,6 +32,17 @@ namespace chessSDL3
 
 		}
 
+		namespace Highlight
+		{
+			enum Highlight : size_t
+			{
+				Legal = 0,
+				Selected = 1,
+				Capture = 2,
+				Count = 3
+			};
+		}
+
 		namespace Square
 		{
 			enum Square : bitboard

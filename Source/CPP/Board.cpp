@@ -1,10 +1,9 @@
-#include <FenError.hpp>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_render.h>
-#include <SDL3Error.hpp>
 #include <algorithm>
+#include <bitset>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -15,11 +14,17 @@
 #include <stdexcept>
 #include <string>
 #include "Board.hpp"
+#include "FenError.hpp"
+#include "Magic/BishopMoves.hpp"
+#include "Magic/RookMoves.hpp"
+#include "SDL3Error.hpp"
 #include "Types.hpp"
 
 namespace chessSDL3
 {
 	using namespace types;
+	using namespace precomputed::RookMoves;
+	using namespace precomputed::BishopMoves;
 
 	constexpr size_t BOARD_UNSCALED_SIDE_LENGTH = 3360;
 	constexpr size_t BOARD_UNSCALED_BORDER_OFFSET = 80;
@@ -39,9 +44,14 @@ namespace chessSDL3
 		if ( square == Square::None ) return -1;
 		for ( int i = 0; i < 64; i++ )
 		{
-			if ( square & ( 1ULL << i ) ) return i;
+			if ( square >> i & 1 ) return i;
 		}
 		return -1;
+	}
+
+	constexpr Square::Square Board::IndexToSquare( int index )
+	{
+		return static_cast< Square::Square >( 1ULL << index );
 	}
 
 	void Board::SetBit( bitboard &board, Square::Square square, bool on )
@@ -102,6 +112,7 @@ namespace chessSDL3
 		CastlingRights_( 0b0000 ),
 		BoardSprite_( renderer ),
 		PieceSprites_( renderer ),
+		HighlightSprites_( renderer ),
 		SelectedSquare_( Square::None )
 	{
 		// Initialize state
@@ -306,7 +317,7 @@ namespace chessSDL3
 		{
 			char c = *it;
 			if ( !isdigit( c ) ) throw errors::FenError( fen, "Unexpected non-digit character in half move clock." );
-			HalfMoveClock_ = HalfMoveClock_ * 10 + ( c - '0' );
+			HalfMoveClock_ = HalfMoveClock_ * 10 + static_cast< unsigned long long >( c - '0' );
 			++it;
 		}
 		if ( it == fen.end() || *it != ' ' ) throw errors::FenError( fen, "Missing space after half move clock section." );
@@ -339,29 +350,104 @@ namespace chessSDL3
 		return RFtoSquare( r, f );
 	}
 
+	void Board::GenerateLegalMoves()
+	{
+		LegalMoves_.clear();
+
+		// Get the index of the sqaure (0-63)
+		int square_idx = SquareToIndex( SelectedSquare_ );
+		if ( square_idx == -1 ) return;
+
+		// Get the board of possibly legal moves - including squares with same colored pieces
+		bitboard psuedo_legal_moves = 0;
+		switch ( SquareData_[ square_idx ].type )
+		{
+			case Piece::Rook:
+			{
+				bitboard occupancy_squares = GetAllOccupiedSquares() & ROOK_MASKS[ square_idx ];
+				int magic_idx = ( occupancy_squares * ROOK_MAGIC_NUMBERS[ square_idx ] ) >> ROOK_SHIFTS[ square_idx ];
+				psuedo_legal_moves = ROOK_MOVES_TABLE[ square_idx ][ magic_idx ];
+				break;
+			}
+			case Piece::Bishop:
+			{
+				bitboard occupancy_squares = GetAllOccupiedSquares() & BISHOP_MASKS[ square_idx ];
+				int magic_idx = ( occupancy_squares * BISHOP_MAGIC_NUMBERS[ square_idx ] ) >> BISHOP_SHIFTS[ square_idx ];
+				psuedo_legal_moves = BISHOP_MOVES_TABLE[ square_idx ][ magic_idx ];
+				break;
+			}
+			default:
+				LegalMoves_.clear();
+				return;
+		}
+
+		int max_num_legal_moves = std::bitset<64>( psuedo_legal_moves ).count();
+		LegalMoves_.reserve( max_num_legal_moves );
+
+		for ( int i = 0; i < 64; ++i )
+		{
+			// If the i'th bit of psuedo_legal_moves is 0 it is illegal
+			if ( !( psuedo_legal_moves >> i & 1 ) ) continue;
+			// If theres a piece on square i and it is on the same team, skip
+			if ( SquareData_[ i ].type != Piece::None && SquareData_[ i ].color == CurrentSide_ ) continue;
+
+			// Else, move is considered legal as of now (check(mate)) coming later
+			LegalMoves_.emplace_back( IndexToSquare( i ) );
+		}
+	}
+
 	void Board::HandleClick()
 	{
+		// Get the mouse position and convert it to a board square.
 		float x, y;
 		SDL_GetMouseState( &x, &y );
-		auto square = Board::MousePosToSquare( x, y );
+		Square::Square clicked_square = MousePosToSquare( x, y );
 
-		switch ( SelectedSquare_ )
+		// If the click is off the board, deselect any selected piece and exit.
+		if ( clicked_square == Square::None )
 		{
-			case Square::None:
-				// If clicked square contains piece
-				if ( SquareData_[ SquareToIndex( square ) ].type != Piece::None )
-				{
-					SelectedSquare_ = square;
-				}
-				break;
-			default:
-				// If non-board square clicked
-				if ( square == Square::None )
-				{
-					SelectedSquare_ = Square::None;
-					break;
-				}
+			SelectedSquare_ = Square::None;
+			GenerateLegalMoves();
+			SetDirty( true );
+			return;
 		}
+
+		int clicked_square_idx = SquareToIndex( clicked_square );
+		const Square::Data &clicked_piece = SquareData_[ clicked_square_idx ];
+
+		// Case 1: No piece is currently selected.
+		if ( SelectedSquare_ == Square::None )
+		{
+			// If the clicked square contains a piece of the current player's color, select it.
+			if ( clicked_piece.type != Piece::None && clicked_piece.color == CurrentSide_ )
+			{
+				SelectedSquare_ = clicked_square;
+			}
+		}
+		// Case 2: A piece is already selected.
+		else
+		{
+			// Check if the player is selecting a different one of their own pieces.
+			if ( clicked_piece.type != Piece::None && clicked_piece.color == CurrentSide_ )
+			{
+				SelectedSquare_ = clicked_square;
+			}
+			// Otherwise, attempt to move the selected piece.
+			else
+			{
+				// Find the clicked square in the list of legal moves.
+				auto it = std::find( LegalMoves_.begin(), LegalMoves_.end(), clicked_square );
+				if ( it != LegalMoves_.end() )
+				{
+					MovePiece( SelectedSquare_, clicked_square );
+				}
+				// Deselect the piece after a move attempt.
+				SelectedSquare_ = Square::None;
+			}
+		}
+
+		GenerateLegalMoves();
+		SetDirty( true );
 	}
 
 	void Board::Update( SDL_Event &event )
@@ -381,6 +467,11 @@ namespace chessSDL3
 			BOARD_UNSCALED_PIECE_SIZE, BOARD_UNSCALED_PIECE_SIZE,
 			Color::Count, Piece::Count
 		);
+		HighlightSprites_.LoadSheet(
+			"Assets/Images/SquareHighlights.png",
+			BOARD_UNSCALED_PIECE_SIZE, BOARD_UNSCALED_PIECE_SIZE,
+			1, Highlight::Count
+		);
 	}
 
 	void Board::RenderPieces() const
@@ -395,6 +486,50 @@ namespace chessSDL3
 				int renderX = RenderSizes_.borderOffsetX + ( file * RenderSizes_.pieceSize );
 				PieceSprites_.RenderFrame( piece.color, piece.type, renderX, renderY, RenderSizes_.pieceSize, RenderSizes_.pieceSize );
 			}
+		}
+	}
+
+	void Board::RenderHighlights() const
+	{
+		int current_square_idx;
+		int rank;
+		int file;
+		int renderY;
+		int renderX;
+
+		if ( SelectedSquare_ != Square::None )
+		{
+			current_square_idx = SquareToIndex( SelectedSquare_ );
+
+			rank = current_square_idx / 8;
+			file = current_square_idx % 8;
+
+			renderY = RenderSizes_.borderOffsetY + ( ( 7 - rank ) * RenderSizes_.pieceSize );
+			renderX = RenderSizes_.borderOffsetX + ( file * RenderSizes_.pieceSize );
+
+			HighlightSprites_.RenderFrame( 0, Highlight::Selected, renderX, renderY, RenderSizes_.pieceSize, RenderSizes_.pieceSize );
+		}
+
+		for ( auto square : LegalMoves_ )
+		{
+			current_square_idx = SquareToIndex( square );
+
+			static Highlight::Highlight square_highlight;
+			switch ( SquareData_[ current_square_idx ].type )
+			{
+				case Piece::None:
+					square_highlight = Highlight::Legal; break;
+				default:
+					square_highlight = Highlight::Capture;
+			}
+
+			rank = current_square_idx / 8;
+			file = current_square_idx % 8;
+
+			renderY = RenderSizes_.borderOffsetY + ( ( 7 - rank ) * RenderSizes_.pieceSize );
+			renderX = RenderSizes_.borderOffsetX + ( file * RenderSizes_.pieceSize );
+
+			HighlightSprites_.RenderFrame( 0, square_highlight, renderX, renderY, RenderSizes_.pieceSize, RenderSizes_.pieceSize );
 		}
 	}
 
@@ -422,6 +557,7 @@ namespace chessSDL3
 
 		BoardSprite_.Render( &RenderSizes_.rect );
 		RenderPieces();
+		RenderHighlights();
 
 		SDL_RenderPresent( Renderer_ );
 		Dirty_ = false;
@@ -550,13 +686,53 @@ namespace chessSDL3
 		{
 			throw std::invalid_argument( "Cannot place piece at Square::None" );
 		}
-		SetBit( PieceBitboards_[ color ][ pieceType ], square, true );
-		SetBit( OccupiedSquares_[ color ], square, true );
-		if ( auto s = Board::SquareToIndex( square ); s != -1 )
+
+		SetBit( PieceBitboards_[ color ][ pieceType ], square, 1 );
+		SetBit( OccupiedSquares_[ color ], square, 1 );
+
+		auto s = Board::SquareToIndex( square );
+		SquareData_[ s ].color = color;
+		SquareData_[ s ].type = pieceType;
+	}
+
+	void Board::RemovePiece( Square::Square square )
+	{
+		if ( square == Square::None )
 		{
-			SquareData_[ s ].color = color;
-			SquareData_[ s ].type = pieceType;
+			throw std::invalid_argument( "Cannot remove piece at Square::None" );
 		}
+
+		auto s = Board::SquareToIndex( square );
+		Square::Data piece = SquareData_[ s ];
+
+		SetBit( PieceBitboards_[ piece.color ][ piece.type ], square, 0 );
+		SetBit( OccupiedSquares_[ piece.color ], square, 0 );
+		SquareData_[ s ].type = Piece::None;
+	}
+
+	void Board::MovePiece( Square::Square old_square, Square::Square new_square )
+	{
+		if ( old_square == Square::None )
+		{
+			throw std::invalid_argument( "Cannot move piece at Square::None" );
+		}
+		if ( new_square == Square::None )
+		{
+			throw std::invalid_argument( "Cannot move piece to Square::None" );
+		}
+
+		auto old_s = Board::SquareToIndex( old_square );
+		Square::Data old_piece = SquareData_[ old_s ];
+
+		auto new_s = Board::SquareToIndex( new_square );
+		Square::Data new_piece_square = SquareData_[ new_s ];
+
+		if ( new_piece_square.type != Piece::None )
+		{
+			RemovePiece( new_square );
+		}
+		PlacePiece( old_piece.color, old_piece.type, new_square );
+		RemovePiece( old_square );
 	}
 
 	bool Board::IsDirty() const
@@ -618,6 +794,7 @@ namespace chessSDL3
 		UpdateRenderSizes();
 		BoardSprite_.SetRenderer( renderer );
 		PieceSprites_.SetRenderer( renderer );
+		HighlightSprites_.SetRenderer( renderer );
 	}
 
 	void Board::SetDirty( bool dirty )

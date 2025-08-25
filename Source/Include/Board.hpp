@@ -9,6 +9,7 @@
 #include <Spritesheet.hpp>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace chessSDL3
 {
@@ -17,7 +18,7 @@ namespace chessSDL3
 	class Board
 	{
 	public:
-		static constexpr const char *FEN_START_BOARD{ "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" };
+		static constexpr const char *FEN_START_BOARD{ "rnbqkbnr/pppppppp/8/2BR1B2/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" };
 
 		Board( SDL_Renderer *renderer );
 		Board( const std::string &fen, SDL_Renderer *renderer );
@@ -29,11 +30,14 @@ namespace chessSDL3
 		std::string ToFenString() const;
 
 		void PlacePiece( Color::Color color, Piece::Piece pieceType, Square::Square square );
+		void RemovePiece( Square::Square square );
+		void MovePiece( Square::Square old_square, Square::Square new_square );
 
 		void LoadAssets();
 
 		static constexpr Square::Square RFtoSquare( int rank, int file );
 		static constexpr int SquareToIndex( Square::Square square );
+		static constexpr Square::Square IndexToSquare( int index );
 
 		bool IsDirty() const;
 		size_t GetHalfMoveClock() const;
@@ -64,6 +68,8 @@ namespace chessSDL3
 
 		Square::Square MousePosToSquare( float x, float y ) const;
 
+		void GenerateLegalMoves();
+
 		void HandleClick();
 
 		static constexpr uint8_t WHITE_KINGSIDE_PERMISSION{ 0b1000 };
@@ -74,7 +80,9 @@ namespace chessSDL3
 		static void SetBit( bitboard &board, Square::Square square, bool on );
 		static bool GetBit( bitboard board, Square::Square square );
 		static char GetFenChar( Color::Color color, Piece::Piece pieceType );
+
 		void RenderPieces() const;
+		void RenderHighlights() const;
 		void UpdateBoardRenderRect();
 
 		SDL_Renderer *Renderer_;
@@ -89,6 +97,7 @@ namespace chessSDL3
 
 		Sprite BoardSprite_;
 		Spritesheet PieceSprites_;
+		Spritesheet HighlightSprites_;
 
 		bool Dirty_;
 		size_t HalfMoveClock_;
@@ -102,5 +111,7 @@ namespace chessSDL3
 		uint8_t CastlingRights_;
 		Square::Square EnPassantSquare_;
 		Square::Square SelectedSquare_;
+
+		std::vector<Square::Square> LegalMoves_;
 	};
 }
